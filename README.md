@@ -100,19 +100,32 @@ LLM 翻译与 VoxCPM 语音克隆都以服务器形式提供，但**所有模型
 
 Release 二进制的三平台资产与 sha256 定义在 `packages/core/src/cmd/env/items.rs` 的 `ReleaseBinSpec`；`ld-core::cmd::env` 的 check / ensure 负责下载、校验与补执行位。benchmark / research / whisper.cpp 等已迁至 `vox-lab`，LocalDub 侧只留 release 下载或 server 调用。
 
-## 自己的其他 GitHub 仓库依赖
+## 其他 GitHub 仓库依赖
 
-除 crates.io / npm 包外，以下 `Nahida-aa` 组织的仓库是硬依赖，全部在根 `Cargo.toml` 按 `rev` 固定（升降级改那一处）：
+分两类：编译期 git 源（按 `rev` 固定在根 `Cargo.toml`）和运行时 release 资产（`env ensure` 从 GitHub Releases 下载）。
+
+### 编译期依赖
 
 | 仓库 | 用到的 crate | 用途 |
 | --- | --- | --- |
 | [`aa-workflow`](https://github.com/Nahida-aa/aa-workflow) | `aa_workflow_core`、`aa_workflow_middlewares` | 耐久执行引擎（TanStack Workflow core engine 层的 Rust 对刻），内核「代码即 DAG」；start / resume 唯一执行路径 |
 | [`fnrpc`](https://github.com/Nahida-aa/fnrpc) | `fnrpc`、`fnrpc-axum`、`fnrpc-tauri` | RPC 框架，HTTP server 与 Tauri IPC 共用同一套路由 |
-| [`vision-lab`](https://github.com/Nahida-aa/vision-lab) | `ocr_types`、`subtitle_ocr_post`、`subtitle_ocr_types`、`subtitle` | OCR 类型与后处理；subtitle-finder / subtitle-ocr release 二进制也出自这里 |
-| [`vox-lab`](https://github.com/Nahida-aa/vox-lab) | `voxcpm-cloud` | VoxCPM 语音克隆的 HTTP gradio 客户端；demucs-burn / whisper-vulkan release 与 benchmark / research 也在此仓 |
+| [`vision-lab`](https://github.com/Nahida-aa/vision-lab) | `ocr_types`、`subtitle_ocr_post`、`subtitle_ocr_types`、`subtitle` | OCR 类型与后处理 |
+| [`vox-lab`](https://github.com/Nahida-aa/vox-lab) | `voxcpm-cloud` | VoxCPM 语音克隆的 HTTP gradio 客户端 |
 | [`aa-pacer`](https://github.com/Nahida-aa/aa-pacer) | `aa_pacer` | 限流 / 重试（`Retryer`），从本仓迁出后独立维护 |
 
-第三方的 git 依赖只有 [`specta`](https://github.com/specta-rs/specta)（类型绑定生成），固定在同一 commit 以对齐 tauri-specta 的行为。本机若另有这些仓库的源码 clone，构建并不读它们——只认 `Cargo.toml` 里的 `rev`。
+第三方 git 依赖只有 [`specta`](https://github.com/specta-rs/specta)（类型绑定生成），固定在同一 commit 以对齐 tauri-specta 的行为。
+
+### 运行时软依赖（GitHub Releases）
+
+| 仓库 | 下载的二进制 | 用途 |
+| --- | --- | --- |
+| [`vision-lab`](https://github.com/Nahida-aa/vision-lab) | `subtitle-finder`、`subtitle-ocr`、`subtitle-ocr-post` | 关键帧提取 + 字幕识别 + 后处理 |
+| [`vox-lab`](https://github.com/Nahida-aa/vox-lab) | `demucs-burn-{tch,wgpu}`、`demucs-wgpu`、`whisper-vulkan`；`demucs-tch-{cpu,cuda}` 尚未发布 | 音频分离 + ASR |
+
+资产清单（三平台 + sha256）在 `packages/core/src/cmd/env/items.rs` 的 `ReleaseBinSpec`，版本校验与下载由 `ld-core::cmd::env` 的 check / ensure 负责。模型侧另依赖 [`OpenBMB/VoxCPM`](https://github.com/OpenBMB/VoxCPM) 的权重与源码（`data/models/voxcpm2/`）。
+
+本机若另有这些仓库的源码 clone，构建与运行都不读它们——只认 `Cargo.toml` 的 `rev` 与 release tag。
 
 ## 配置
 
