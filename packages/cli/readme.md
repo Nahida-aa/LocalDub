@@ -83,10 +83,18 @@ cargo run -p cli -- listModels
     "source_lang": "zh",
     "target_lang": "vi",
   },
+  "llm_providers": {
+    "default": {
+      "base_url": "http://localhost:11434/v1",  // 可本地 Ollama，也可远端 OpenAI 兼容服务
+      "default_model": "gemma4:31b-cloud",
+      // "api_key": "...",                      // 不写则回退环境变量 OPENAI_API_KEY
+    },
+  },
   "steps": {
     "translate": {
-      "api_base": "http://localhost:11434/v1",  // 可本地 Ollama，也可远端 OpenAI 兼容服务
-      "model": "gemma4:31b-cloud",
+      "enabled": true,
+      "provider": "default",         // 引用 llm_providers 的 key
+      // "model": "gemma4:31b-cloud",          // 不写则用 provider.default_model
     },
     "tts": {
       "runtime": "cloud",            // cloud | voxcpmtorchgradio | ggml
@@ -96,4 +104,4 @@ cargo run -p cli -- listModels
 }
 ```
 
-> `input.example.jsonc` 里仍有 `action: "continue"` 与 `continue_from` 这两个旧字段；实际枚举是 `resume` 与 `resume_from`，以本文件为准。
+`steps.translate` 不再接受 `api_base` / `target_lang`（`deny_unknown_fields` 会报错）：地址在 `llm_providers` 里按名字引用，目标语言在 `workflow.target_lang`。
