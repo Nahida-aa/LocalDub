@@ -233,11 +233,11 @@ cargo check -p ld-core --all-targets
 cargo test -p ld-core --lib                    # 179 全绿（Phase 1 后基线）
 ```
 
-## 9. aa_workflow 依赖引入（原 README 归档，2026-11-24 移入）
+## 9. aa-workflow 依赖引入（原 README 归档，2026-11-24 移入）
 
 > README 只留项目定位与导航；引言/依赖维护/状态这类实现细节归档在此。
 
-- **是什么**：[aa-workflow](https://github.com/Nahida-aa/aa_workflow) 是对标 TanStack
+- **是什么**：[aa-workflow](https://github.com/Nahida-aa/aa-workflow) 是对标 TanStack
   Workflow core engine 的 Rust 耐久执行引擎——headless replay + `RunStore` 契约，
   编排即普通 async 代码，DAG 是 handler 重放时按 `step_id` 短路 checkpoint 的
   per-run 涌现产物。LocalDub 要的是 sleep / approve / 事件等待 / 崩溃重放，以及

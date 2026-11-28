@@ -106,7 +106,7 @@ Release 二进制的三平台资产与 sha256 定义在 `packages/core/src/cmd/e
 
 | 仓库 | 用到的 crate | 用途 |
 | --- | --- | --- |
-| [`aa_workflow`](https://github.com/Nahida-aa/aa_workflow) | `aa_workflow_core`、`aa_workflow_middlewares` | 耐久执行引擎（TanStack Workflow core engine 层的 Rust 对刻），内核「代码即 DAG」；start / resume 唯一执行路径 |
+| [`aa-workflow`](https://github.com/Nahida-aa/aa-workflow) | `aa_workflow_core`、`aa_workflow_middlewares` | 耐久执行引擎（TanStack Workflow core engine 层的 Rust 对刻），内核「代码即 DAG」；start / resume 唯一执行路径 |
 | [`fnrpc`](https://github.com/Nahida-aa/fnrpc) | `fnrpc`、`fnrpc-axum`、`fnrpc-tauri` | RPC 框架，HTTP server 与 Tauri IPC 共用同一套路由 |
 | [`vision-lab`](https://github.com/Nahida-aa/vision-lab) | `ocr_types`、`subtitle_ocr_post`、`subtitle_ocr_types`、`subtitle` | OCR 类型与后处理；subtitle-finder / subtitle-ocr release 二进制也出自这里 |
 | [`vox-lab`](https://github.com/Nahida-aa/vox-lab) | `voxcpm-cloud` | VoxCPM 语音克隆的 HTTP gradio 客户端；demucs-burn / whisper-vulkan release 与 benchmark / research 也在此仓 |
