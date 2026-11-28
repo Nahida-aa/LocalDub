@@ -1,7 +1,7 @@
 # LocalDub
 
 视频配音 / 字幕流水线：`import → separate → asr / sf_ocr → translate → tts → mix_audio → mix_video`。
-本地工具链（ffmpeg / whisper / demucs / 关键帧 OCR）+ 云端服务（LLM 翻译、VoxCPM TTS）。
+本地工具链（ffmpeg / whisper / demucs / 关键帧 OCR）；LLM 翻译与 VoxCPM 语音克隆统一以**服务器形式**接入——服务可本地起也可远端，没有限定必须云端。
 
 Rust workspace 承载全部业务逻辑（`ld-core`）；CLI、HTTP server、Tauri 桌面端都只是它的壳。
 
@@ -9,17 +9,18 @@ Rust workspace 承载全部业务逻辑（`ld-core`）；CLI、HTTP server、Tau
 
 命令即文档，完整列表见 [`justfile`](justfile)。常用：
 
-| 命令 | 作用 |
-| --- | --- |
-| `just dev-cli` | 运行 Rust CLI（无参数时读仓库根 `input.jsonc`） |
-| `just dev-cli-workflow-start [url]` | 导入视频 + 从头跑全量（`import_and_start`） |
-| `just dev-cli-workflow-import-dir [url]` | 按目录批量导入并跑 |
-| `just dev-cli-workflow-resume-step <video_dir> <step>` | 单步重跑（`resume_from` 与 `target_step` 填同一步） |
-| `just run-env-check [targets...]` / `just run-env-ensure [targets...]` | 环境检查 / 自动下载运行时 |
-| `just dev-server` | 启动 HTTP server |
-| `just dev-desktop` | 启动 Tauri 桌面端（见下方 GUI 状态） |
-| `just gen-input-schema` | 重新生成 `input.schema.json` |
-| `just export-series [系列名]` | 导出成片到 `out/` |
+```bash
+just dev-cli                                          # 运行 Rust CLI（无参数时读仓库根 input.jsonc）
+just dev-cli-workflow-start [url]                     # 导入视频 + 从头跑全量（import_and_start）
+just dev-cli-workflow-import-dir [url]                # 按目录批量导入并跑
+just dev-cli-workflow-resume-step <video_dir> <step>  # 单步重跑（resume_from 与 target_step 填同一步）
+just run-env-check [targets...]                       # 环境检查
+just run-env-ensure [targets...]                      # 环境修复 / 下载运行时
+just dev-server                                       # 启动 HTTP server
+just dev-desktop                                      # 启动 Tauri 桌面端（见下方 GUI 状态）
+just gen-input-schema                                 # 重新生成 input.schema.json
+just export-series [系列名]                            # 导出成片到 out/
+```
 
 ## 组成
 
@@ -86,16 +87,18 @@ Rust CLI 入口是 `packages/cli/src/main.rs`（clap 子命令），不是 TS �
 
 ## 外部运行时
 
-| 阶段 | 实现 | 分发方式 |
+LLM 翻译与 VoxCPM 语音克隆都以服务器形式提供，但**所有模型都可本地运行**——"服务器形式"指接入方式（HTTP），不是强制云端。
+
+| 阶段 | 实现 | 运行方式 |
 | --- | --- | --- |
 | separate | demucs-burn（wgpu/Vulkan，htdemucs） | vox-lab release → `data/bin/demucs-wgpu` |
 | asr | whisper-vulkan | vox-lab release |
 | sf_ocr / asr_ocr | subtitle-finder 提关键帧 + subtitle-ocr 识别 | vision-lab release → `data/bin/` |
-| translate | 云端 LLM | HTTP API |
-| tts | VoxCPM（cloud） | HTTP API |
+| translate | LLM（OpenAI 兼容协议） | HTTP server，可本地（如 Ollama `localhost:11434`）或远端 |
+| tts | VoxCPM 语音克隆（参考音频定音色） | `cloud` / `voxcpmtorchgradio` 走 HTTP gradio server；`ggml` / `voxcpm-burn` 走本地子进程（迁移中） |
 | mix_audio / mix_video / import | ffmpeg（远端源另需 yt-dlp） | 系统或随包 |
 
-Release 二进制的三平台资产与 sha256 定义在 `packages/core/src/cmd/env/items.rs` 的 `ReleaseBinSpec`；`ld-core::cmd::env` 的 check / ensure 负责下载、校验与补执行位。benchmark / research / whisper.cpp 等已迁至 `vox-lab`，LocalDub 侧只留 release 下载或云端调用。
+Release 二进制的三平台资产与 sha256 定义在 `packages/core/src/cmd/env/items.rs` 的 `ReleaseBinSpec`；`ld-core::cmd::env` 的 check / ensure 负责下载、校验与补执行位。benchmark / research / whisper.cpp 等已迁至 `vox-lab`，LocalDub 侧只留 release 下载或 server 调用。
 
 ## 配置
 
