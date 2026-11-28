@@ -33,14 +33,14 @@ Rust workspace 成员（见根 `Cargo.toml`）：
 | `packages/llm`（`llm`） | OpenAI 兼容 LLM 客户端、自实现 tool loop、可选输入归一化钩子 |
 | `packages/server`（`server`） | axum + fnrpc 的 HTTP 服务，与 Tauri IPC 共用同一套 RPC |
 | `packages/sdk` / `packages/bridge` | fnrpc 的 TypeScript 绑定生成与前端桥 |
-| `packages/app` + `packages/ui-solid` | Tauri 桌面端。前端 SolidJS + TanStack Router/Query + Tailwind。**UI 仍在改造中，暂不保证可用** |
+| `packages/app` + `packages/ui-solid` | Tauri 桌面端。前端 SolidJS + TanStack Router/Query + Tailwind。**很久未维护，暂不保证可用** |
 | `fs` / `paths` / `config-rs` / `device-rs` / `time` | 文件监听、路径解析、配置、设备探测、时间工具 |
 
 `packages/` 下还有若干历史 TS 目录（`config` / `device` / `shared` / `util` 等），不在 workspace members 内。
 
 ## GUI 状态
 
-桌面端**不保证可用**。编辑器形态（类剪映）的开发计划见 [`todo.md`](todo.md)：Phase 1–4（后端 media 路由、前端骨架、时间轴、波形交互）均未完成。CLI 是当前可靠入口。
+桌面端很久没有使用 / 维护，**暂不保证可用**。编辑器形态（类剪映）的计划见 [`todo.md`](todo.md)：Phase 1–4（后端 media 路由、前端骨架、时间轴、波形交互）均未完成；短期优先级低，维护收益有限。CLI 是当前可靠入口。
 
 ## 执行路径与状态真源
 
