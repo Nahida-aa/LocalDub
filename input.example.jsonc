@@ -2,15 +2,22 @@
   "$schema": "./input.schema.json",
   "command": "workflow",
   "workflow": {
-    "action": "continue",
-    "url": "/home/aa/下载/师尊带我炸修真/4",
-    "video_dir": "workfolder/师尊带我炸修真/4",
-    "continue_from": "tts",
-    "target_step": "mix_video",
+    "action": "resume",
+    "url": "/home/aa/下载/读档妖妃蛊惑人心，暴君他失控了啊",
+    "video_dir": "workfolder/读档妖妃蛊惑人心，暴君他失控了啊/84",
+    "resume_from": [],
+    "target_step": [],
     "output_mode": "dub",
     "subtitle_source": "sf_ocr",
     "source_lang": "zh",
     "target_lang": "vi",
+  },
+  "video_action": {
+    "action": "generate_meta",
+    "video_dir": "workfolder/师尊带我炸修真/17",
+  },
+  "query": {
+    "action": "get_group_list"
   },
   "check": {
     "type": "font",
@@ -19,14 +26,18 @@
     "action": "check",
     "targets": [],
   },
+  "llm_providers": {
+    "default": { "base_url": "", "default_model": "" },
+  },
   "servers": {
     "action": "discovery",
     "name": "main",
   },
   "steps": {
     "separate": {
-      "runtime": "burn-tch",
-      "device": "cpu",
+      "model": "htdemucs",
+      "runtime": "wgpu",
+      "device": "vulkan",
       "always": true,
     },
     "separate_after": {
@@ -51,14 +62,11 @@
       "is_resample": false,
       "llm_fix": true,
     },
-
     "sf_ocr_fix": {
       "llm_fix": true,
     },
     "translate": {
       "enabled": true,
-      "api_base": "http://localhost:11434/v1",
-      "model": "gemma4:31b-cloud",
     },
     "split_audio": {
       "start_pad_ms": 100,
@@ -66,8 +74,8 @@
       "vad_align": false,
     },
     "tts": {
-      "runtime": "cloud",
-      "device": "cpu",
+      "runtime": "voxcpmtorchgradio",
+      "device": "cuda",
       "regen_indices": [],
     },
     "mix_audio": {
@@ -76,8 +84,7 @@
       "max_delay_ms": 300,
     },
     "mix_video": {
-      "font_size": 21.4,
-      "margin_v": 50,
+      "font_size": 19.4,
       "font": "Noto Sans CJK SC Medium",
       "shadow": 1.1,
       "bgm_gain": -9,
