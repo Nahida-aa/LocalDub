@@ -100,6 +100,20 @@ LLM 翻译与 VoxCPM 语音克隆都以服务器形式提供，但**所有模型
 
 Release 二进制的三平台资产与 sha256 定义在 `packages/core/src/cmd/env/items.rs` 的 `ReleaseBinSpec`；`ld-core::cmd::env` 的 check / ensure 负责下载、校验与补执行位。benchmark / research / whisper.cpp 等已迁至 `vox-lab`，LocalDub 侧只留 release 下载或 server 调用。
 
+## 自己的其他 GitHub 仓库依赖
+
+除 crates.io / npm 包外，以下 `Nahida-aa` 组织的仓库是硬依赖，全部在根 `Cargo.toml` 按 `rev` 固定（升降级改那一处）：
+
+| 仓库 | 用到的 crate | 用途 |
+| --- | --- | --- |
+| [`aa_workflow`](https://github.com/Nahida-aa/aa_workflow) | `aa_workflow_core`、`aa_workflow_middlewares` | 耐久执行引擎（TanStack Workflow core engine 层的 Rust 对刻），内核「代码即 DAG」；start / resume 唯一执行路径 |
+| [`fnrpc`](https://github.com/Nahida-aa/fnrpc) | `fnrpc`、`fnrpc-axum`、`fnrpc-tauri` | RPC 框架，HTTP server 与 Tauri IPC 共用同一套路由 |
+| [`vision-lab`](https://github.com/Nahida-aa/vision-lab) | `ocr_types`、`subtitle_ocr_post`、`subtitle_ocr_types`、`subtitle` | OCR 类型与后处理；subtitle-finder / subtitle-ocr release 二进制也出自这里 |
+| [`vox-lab`](https://github.com/Nahida-aa/vox-lab) | `voxcpm-cloud` | VoxCPM 语音克隆的 HTTP gradio 客户端；demucs-burn / whisper-vulkan release 与 benchmark / research 也在此仓 |
+| [`aa-pacer`](https://github.com/Nahida-aa/aa-pacer) | `aa_pacer` | 限流 / 重试（`Retryer`），从本仓迁出后独立维护 |
+
+第三方的 git 依赖只有 [`specta`](https://github.com/specta-rs/specta)（类型绑定生成），固定在同一 commit 以对齐 tauri-specta 的行为。本机若另有这些仓库的源码 clone，构建并不读它们——只认 `Cargo.toml` 里的 `rev`。
+
 ## 配置
 
 - `input.jsonc` — 实际生效的配置（仓库根，支持注释）；CLI 显式参数可覆盖其中字段。

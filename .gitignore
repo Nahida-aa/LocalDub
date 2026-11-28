@@ -193,6 +193,8 @@ node_modules
 # tmp
 */tmp/*
 !packages/tmp/readme.md
+# 根级临时文本（如 cargo 输出快照，不应进版本控制）
+/tmp_*.txt
 .hf_cache/
 pretrained_models/
 
