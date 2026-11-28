@@ -1,87 +1,99 @@
 # cli
 
-CLI 端 + core。通过 `input.json` 配置即可运行完整流水线。
+Rust CLI 入口（`src/main.rs`），按仓库根 `input.jsonc` 的 `command` 字段或 clap 子命令派发到 `ld-core::cmd`。这是当前可靠的入口；桌面端暂不保证可用。
 
-## 用法
+## 运行
+
+命令即文档，常用命令见仓库根 [`justfile`](../../justfile)。直接调用：
 
 ```bash
-cd packages/cli
-
-# 编辑 input.json → 设置 command + 参数 + engines
-
-# 运行
-bun run run
+cargo run -p cli -- --help              # 列出全部子命令
+cargo run -p cli -- <子命令> --help      # 看某个子命令的参数
 ```
 
-## input 示例
+无子命令时读 `input.jsonc` 的 `command` 字段派发。子命令显式参数优先，缺失回退 `input.jsonc`，再回退默认值——多数操作不必改配置文件。`steps` 等嵌套配置只能靠 `input.jsonc`。
 
-```json
+## 子命令
+
+### workflow
+
+```bash
+cargo run -p cli -- workflow [OPTIONS]
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--action <ACTION>` | `import_and_start` / `start` / `resume` / `import` / `import_and_start_by_dir` |
+| `--enqueue` | 交给主服务器队列异步执行（与 action 正交；默认本地执行） |
+| `--url <URL>` | 本地路径或远端 URL（`import_and_start` 用） |
+| `--video-dir <VIDEO_DIR>` | 任务目录（`resume` / `start` 用） |
+| `--resume-from <STEP>...` | 续跑起点集，多个起点取传递下游并集 |
+| `--target-step <STEP>...` | 目标步骤集，全部达成才停 |
+
+步骤名：`separate`、`separate_after`、`asr`、`asr_fix`、`sf_ocr_pre`、`sf_ocr`、`sf_ocr_fix`、`asr_ocr_pre`、`asr_ocr`、`asr_ocr_fix`、`translate`、`split_audio`、`tts`、`mix_audio`、`mix_video`。
+
+`start` / `resume` 都走引擎唯一路径（真源 `workflow-store/<run_id>/logs.jsonl`）；串行与 parallel 已下线。`resume` 用新 `run_id` + `DagPlan(source_run_id)` 从源 run 复用未失效步骤。
+
+### env
+
+```bash
+cargo run -p cli -- env [--action check|ensure] [--targets <KEY>...]
+```
+
+`ensure` 负责下载运行时二进制并校验 sha256；不传 `--targets` 时按 `input.jsonc` 推断。
+
+### video-action / query / queue
+
+```bash
+cargo run -p cli -- video-action --action status|get_workflow_ctx|generate_meta --video-dir <DIR>
+cargo run -p cli -- query --action get_group_list|list_queue
+cargo run -p cli -- queue --action cancel_queue --queue-id <ID>
+```
+
+- `status`：打印 `view.json` 的 workflow 状态 + 各 step 状态
+- `get_workflow_ctx`：打印 `view.json` / `input.json` / 各 `<step>/state.json` 三份状态
+- `generate_meta`：从 `mix_video/zh.srt` 生成 meta（需 `steps.meta` + `llm_providers`）
+
+### servers / check / deviceInfo / listModels
+
+```bash
+cargo run -p cli -- servers [--action status|start|stop|discovery] [--name main|voxcpm_torch_gradio] [--foreground]
+cargo run -p cli -- check [--type video|asr|font] [--video-dir <DIR>]
+cargo run -p cli -- deviceInfo
+cargo run -p cli -- listModels
+```
+
+主服务器端口 19110（fnrpc）。`servers --action start --foreground` 让日志实时打到终端，Ctrl+C 终止；默认 detach 后台并落盘。
+
+## 配置
+
+`input.jsonc` 支持 JSONC 注释（行注释 / 块注释 / 尾随逗号）。字段用 snake_case。完整字段见根 [`input.schema.json`](../../input.schema.json)，示例见 [`input.example.jsonc`](../../input.example.jsonc)。
+
+```jsonc
 {
   "$schema": "./input.schema.json",
-  "command": "createTask",
-  "createTask": {
-    "sourceFile": "https://github.com/user-attachments/assets/bd02936f-cf3c-4e4b-85b5-0410d38f69f5"
-  },
-  "engines": {
-    "separate": {
-      "runtime": "pytorch",
-      "device": "cuda"
-    },
-    "asr": {
-      "runtime": "pytorch",
-      "device": "cuda"
-    },
-    "tts": {
-      "runtime": "pytorch",
-      "device": "cuda"
-    }
+  "command": "workflow",
+  "workflow": {
+    "action": "resume",              // import_and_start | start | resume | import | import_and_start_by_dir
+    "video_dir": "workfolder/某剧/4",
+    "resume_from": ["tts"],
+    "target_step": ["mix_video"],
+    "output_mode": "dub",            // dub | subtitle
+    "subtitle_source": "sf_ocr",     // asr | sf_ocr | asr_ocr
+    "source_lang": "zh",
+    "target_lang": "vi",
   },
   "steps": {
     "translate": {
-      "targetLang": "vi"
+      "api_base": "http://localhost:11434/v1",  // 可本地 Ollama，也可远端 OpenAI 兼容服务
+      "model": "gemma4:31b-cloud",
     },
-    "mix_video": {
-      "font_size": 19,
-      "margin_v": 34
-    }
-  }
+    "tts": {
+      "runtime": "cloud",            // cloud | voxcpmtorchgradio | ggml
+      "device": "cpu",
+    },
+  },
 }
 ```
 
-## 引擎说明
-
-| step     | runtime                      | 说明                                                                      |
-| --------- | ---------------------------- | ------------------------------------------------------------------------- |
-| separate  | `ort` / `pytorch`            | ort=onnxruntime-node(CPU), pytorch=Demucs Python 子进程(cuda/mps/cpu)     |
-| asr       | `faster-whisper` / `pytorch` | faster-whisper=CTranslate2, pytorch=openai-whisper                        |
-| tts       | `ort` / `pytorch` / `cloud`  | ort=onnxruntime-node,VoxCPM, pytorch=VoxCPM Python 子进程, cloud=远程 API |
-| translate | —                            | OpenAI 兼容 API，从环境变量读取                                           |
-
-## 阶段参数 (`steps`)
-
-每个 step 的可选参数，与 `engines` 同层级。当前支持：
-
-| step       | 参数         | 类型           | 说明                                                                     |
-| ----------- | ------------ | -------------- | ------------------------------------------------------------------------ |
-| `translate` | `targetLang` | string         | 目标语言，如 en, ja, vi；优先于 createTask.targetLang                    |
-| `mix_video` | `fontSize`   | number (1-200) | 字幕字号，不填则自动                                                     |
-|             | `marginV`    | int (≥0)       | 垂直边距(像素)，不填则自动                                               |
-|             | `alignment`  | int (1-9)      | 字幕对齐: 1=左下 2=中下 3=右下 4=左中 5=居中 6=右中 7=左上 8=中上 9=右上 |
-|             | `outline`    | number (≥0)    | 描边宽度(像素)，0=无描边，支持小数如 1.5                                 |
-|             | `shadow`     | number (≥0)    | 阴影深度(像素)，0=无阴影                                                 |
-
-## 其他命令
-
-```jsonc
-// 查看任务状态
-{ "command": "taskStatus", "taskStatus": { "taskId": "xxx" } }
-
-// 从指定 step 恢复
-{ "command": "resumeTask", "resumeTask": { "taskId": "xxx", "resumeFrom": "tts" } }
-
-// 重跑单个 step
-{ "command": "rerunStep", "rerunStep": { "taskId": "xxx", "stepName": "tts" } }
-
-// 查看设备信息
-{ "command": "deviceInfo" }
-```
+> `input.example.jsonc` 里仍有 `action: "continue"` 与 `continue_from` 这两个旧字段；实际枚举是 `resume` 与 `resume_from`，以本文件为准。
