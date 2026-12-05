@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
+import struct
 import sys
 from pathlib import Path
 
@@ -37,33 +37,53 @@ HEADERS = ["剧名", "集数", "姓名", "时长", "上传链接(网盘)"]
 COLUMN_WIDTHS = [28, 8, 12, 10, 46]
 
 
-def ffprobe_duration(path: Path) -> float | None:
-    """读取视频时长(秒)，失败返回 None。"""
+def mp4_duration(path: Path) -> float | None:
+    """从 mp4 的 moov/mvhd box 读取时长(秒)，失败返回 None。
+
+    不启动 ffprobe 进程：逐集 ffprobe 在几百集时每个进程启动开销会累积到几十秒；
+    直接解析文件头只需微秒级。mvhd 的 timescale/duration 与 ffprobe format=duration 一致。
+    """
     try:
-        res = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                str(path),
-            ],
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError:
-        print("ffprobe 未找到，请先 ensure 环境", file=sys.stderr)
+        with path.open("rb") as f:
+            pos = 0
+            while True:
+                f.seek(pos)
+                hdr = f.read(8)
+                if len(hdr) < 8:
+                    return None
+                size, typ = struct.unpack(">I4s", hdr)
+                header_size = 8
+                if size == 1:
+                    size = struct.unpack(">Q", f.read(8))[0]
+                    header_size = 16
+                if size < header_size:
+                    return None
+                if typ == b"moov":
+                    end = pos + size
+                    sub = pos + header_size
+                    while sub < end:
+                        f.seek(sub)
+                        h = f.read(8)
+                        if len(h) < 8:
+                            break
+                        s, t = struct.unpack(">I4s", h)
+                        if t == b"mvhd":
+                            data = f.read(s - 8)
+                            if data[0] == 0:
+                                timescale, duration = struct.unpack(">II", data[12:20])
+                            else:
+                                timescale, duration = struct.unpack(">IQ", data[20:32])
+                            if timescale == 0:
+                                return None
+                            sec = duration / timescale
+                            return sec if sec > 0 else None
+                        if s < 8:
+                            break
+                        sub += s
+                    return None
+                pos += size
+    except OSError:
         return None
-    if res.returncode != 0:
-        return None
-    try:
-        sec = float(res.stdout.strip())
-    except ValueError:
-        return None
-    return sec if sec > 0 else None
 
 
 def format_duration(sec: float) -> str:
@@ -154,7 +174,7 @@ def main() -> int:
         total_sec = 0.0
         failed = 0
         for _, _, path in episodes:
-            sec = ffprobe_duration(path)
+            sec = mp4_duration(path)
             if sec is None:
                 print(f"  ! {series}/{path.name}: 读取时长失败", file=sys.stderr)
                 failed += 1
