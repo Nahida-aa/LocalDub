@@ -47,6 +47,11 @@ pub struct TtsArgs {
     /// 将短参考音频 (< 2500ms) 拼接一倍再送 TTS, 帮助稳定输出音色; 默认 false
     #[serde(default)]
     pub ref_audio_x2: bool,
+    /// VoxCPM cloud 的 guidance scale (`cfg_value`)，控制配音对参考音色/文本引导的
+    /// 遵从强度；值越高越贴近引导，过高可能牺牲自然度。默认 2.0（原硬编码值）。
+    /// 本地 voxcpm 二进制不走 gradio，此参数仅 cloud 运行时生效。
+    #[serde(default = "default_cfg_value")]
+    pub cfg_value: f64,
 }
 
 impl Default for TtsArgs {
@@ -57,6 +62,7 @@ impl Default for TtsArgs {
             skip_existing: default_true(),
             regen_indices: None,
             ref_audio_x2: false,
+            cfg_value: default_cfg_value(),
         }
     }
 }
@@ -78,6 +84,10 @@ fn default_runtime() -> TtsRuntime {
 
 fn default_device() -> TtsDevice {
     TtsDevice::Cuda
+}
+
+fn default_cfg_value() -> f64 {
+    2.0
 }
 
 /// tts 步骤的输入契约（**依赖清单**）：本步**消费**的路径。

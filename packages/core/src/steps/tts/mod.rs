@@ -347,7 +347,7 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
             let _ = fs::remove_file(&out_path_synth);
             if let Some(cloud) = &cloud {
                 let samples = cloud
-                    .generate(&text, &ref_for_tts, Some(&item_text), 2.0)
+                    .generate(&text, &ref_for_tts, Some(&item_text), args.cfg_value)
                     .await
                     .map_err(|e| anyhow::anyhow!("voxcpm cloud 段 {idx} 失败: {e}"))?;
                 voxcpm_cloud::write_wav(&samples.samples, samples.sample_rate, &out_path_synth)
@@ -490,13 +490,15 @@ mod tests {
         assert!(cfg.skip_existing);
         assert!(!cfg.ref_audio_x2);
         assert_eq!(cfg.regen_indices, None);
+        assert_eq!(cfg.cfg_value, 2.0, "cfg_value 默认沿用原硬编码值");
 
         let cfg2 = TtsArgs::from_input(&input_at(
-            json!({"steps": {"tts": {"skip_existing": false, "ref_audio_x2": true, "regen_indices": [1,2,3]}}}),
+            json!({"steps": {"tts": {"skip_existing": false, "ref_audio_x2": true, "regen_indices": [1,2,3], "cfg_value": 3.5}}}),
         ));
         assert!(!cfg2.skip_existing);
         assert!(cfg2.ref_audio_x2);
         assert_eq!(cfg2.regen_indices, Some(vec![1, 2, 3]));
+        assert_eq!(cfg2.cfg_value, 3.5);
     }
 
     #[tokio::test]
