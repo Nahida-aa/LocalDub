@@ -220,10 +220,10 @@ impl EnvKey {
                 category: "optional",
             },
             Self::YtDlp => EnvEntry {
-                zh: "yt-dlp 视频下载工具 (YouTube/Bilibili 链接下载; YTDLP_BIN 覆盖路径)",
-                en: "yt-dlp video downloader (YouTube/Bilibili download; override with YTDLP_BIN)",
-                required: false,
-                category: "optional",
+                zh: "yt-dlp 视频下载工具 (YouTube/Bilibili 链接下载; YTDLP_BIN 覆盖路径; 需 90 天内新版)",
+                en: "yt-dlp video downloader (YouTube/Bilibili download; override with YTDLP_BIN; version must be <90 days old)",
+                required: true,
+                category: "required",
             },
             Self::Git => EnvEntry {
                 zh: "git 版本控制, 子模块操作需要",

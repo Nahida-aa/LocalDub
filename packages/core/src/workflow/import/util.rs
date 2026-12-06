@@ -484,12 +484,43 @@ pub fn run_ffmpeg_progress(args: &[&str], input_video: &str) -> anyhow::Result<(
     .map(|_| ())
 }
 
+/// yt-dlp 版本必须新于 90 天；过期直接报错，要求先升级。
+/// 与 env check 的 yt_dlp 项同一阈值，import 路径不尝试自动升级。
+const YTDLP_MAX_AGE_DAYS: i64 = 90;
+
+/// 解析 yt-dlp 版本（`YYYY.MM.DD...`）前三段，算出距今天数；解析失败返回 None。
+fn ytdlp_age_days(ver: &str) -> Option<i64> {
+    let mut it = ver.split('.');
+    let y = it.next()?.parse::<i32>().ok()?;
+    let m = it.next()?.parse::<u32>().ok()?;
+    let d = it.next()?.parse::<u32>().ok()?;
+    let released = chrono::NaiveDate::from_ymd_opt(y, m, d)?;
+    Some((chrono::Utc::now().date_naive() - released).num_days())
+}
+
+/// 每次调用 yt-dlp 前校验版本：距今 >90 天则拒绝运行（旧版可能无法解析
+/// YouTube 的 JS challenge）。版本无法解析（自定义构建等）不阻断，
+/// 交给 yt-dlp 自己报错。
+fn ensure_ytdlp_fresh(bin: &str) -> anyhow::Result<()> {
+    let out = run_binary(bin, &["--version"]).unwrap_or_default();
+    let ver = out.lines().next().unwrap_or("").trim();
+    if let Some(days) = ytdlp_age_days(ver).filter(|d| *d > YTDLP_MAX_AGE_DAYS) {
+        anyhow::bail!(
+            "yt-dlp {ver} 已发布 {days} 天（>{YTDLP_MAX_AGE_DAYS}），请先升级再运行 import；旧版常导致 YouTube JS challenge 解析失败"
+        );
+    }
+    Ok(())
+}
+
 /// spawn yt-dlp 二进制, 返回 stdout (用于 --dump-json); 非零退出即报错。
 ///
-/// 失败时按 stderr 分类报错 (cookie 过期 / 网络错误 / 通用), 避免笼统误报。
+/// 显式指定 `--js-runtimes node`（本机 deno 与 yt-dlp JSC 脚本不兼容：
+/// `addOnDisposeCallback is not a function`），失败时按 stderr 分类报错。
 pub fn run_yt_dlp(args: &[String]) -> anyhow::Result<String> {
     let bin = std::env::var("YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".to_string());
-    let argv: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    ensure_ytdlp_fresh(&bin)?;
+    let mut argv: Vec<&str> = vec!["--js-runtimes", "node"];
+    argv.extend(args.iter().map(|s| s.as_str()));
     run_binary(&bin, &argv).map_err(|e| {
         // stderr 在 run_binary 的错误字符串里 (格式 "{bin} 退出码 {:?}: {stderr}")。
         // 去掉前缀取 stderr 做分类; 提取失败则用全消息。
@@ -505,8 +536,9 @@ pub fn run_yt_dlp(args: &[String]) -> anyhow::Result<String> {
 /// 失败时按 stderr 分类报错 (与 `run_yt_dlp` 一致)。
 pub fn run_yt_dlp_download(args: &[String]) -> anyhow::Result<String> {
     let bin = std::env::var("YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".to_string());
-    let argv: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let mut argv = argv;
+    ensure_ytdlp_fresh(&bin)?;
+    let mut argv: Vec<&str> = vec!["--js-runtimes", "node"];
+    argv.extend(args.iter().map(|s| s.as_str()));
     argv.push("--newline");
     run_with_progress(
         &bin,
@@ -754,6 +786,17 @@ mod tests {
     #[test]
     fn extract_video_id_local_path() {
         assert_eq!(extract_video_id("/x/y/myclip.mp4"), "myclip");
+    }
+
+    #[test]
+    fn ytdlp_age_days_parses_date_version() {
+        use chrono::Datelike as _;
+        let today = chrono::Utc::now().date_naive();
+        let recent = today - chrono::Duration::days(10);
+        let ver = format!("{}.{:02}.{:02}.000000", recent.year(), recent.month(), recent.day());
+        assert_eq!(ytdlp_age_days(&ver), Some(10));
+        assert_eq!(ytdlp_age_days("2024.13.99.123456"), None);
+        assert_eq!(ytdlp_age_days("unknown"), None);
     }
 
     #[test]

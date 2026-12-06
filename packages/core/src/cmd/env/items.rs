@@ -406,42 +406,42 @@ pub fn check_ytdlp() -> CheckResult {
             key: "yt_dlp".into(),
             status: CheckStatus::Fail,
             data: json!({ "msg": "yt-dlp 未找到 (可设 YTDLP_BIN 指定路径)" }),
-            required: false,
+            required: true,
         };
     };
     let (ok, out, _) = try_exec(&bin, &["--version"], None);
     if !ok {
         return CheckResult {
             key: "yt_dlp".into(),
-            status: CheckStatus::Warn,
+            status: CheckStatus::Fail,
             data: json!({ "path": bin, "msg": "yt-dlp 存在但无法执行 --version" }),
-            required: false,
+            required: true,
         };
     }
     // yt-dlp 版本号形如 `2026.08.30.232658`（4 段），first_version 只认 3 段会返回空串。
     let ver = out.lines().next().unwrap_or("").trim().to_string();
-    // yt-dlp 版本号形如 `2026.08.30.232658`（前 3 段是发布日期）。官方建议
-    // 90 天内升级；过期版本常导致 YouTube JS challenge 求解失败、只剩图片格式。
-    // 只告警不阻断（yt-dlp 是软依赖），也不自动升级。
+    // yt-dlp 版本号形如 `2026.08.30.232658`（前 3 段是发布日期）。
+    // 本项目把 yt-dlp 当作「用到就必须最新版」的硬依赖：过期直接 Fail，
+    // import 路径也在 run_yt_dlp* 里拦同一阈值；不自动升级。
     let age_days = ytdlp_release_age_days(&ver);
     if let Some(days) = age_days.filter(|d| *d > 90) {
         return CheckResult {
             key: "yt_dlp".into(),
-            status: CheckStatus::Warn,
+            status: CheckStatus::Fail,
             data: json!({
                 "path": bin,
                 "version": ver,
                 "age_days": days,
-                "msg": format!("yt-dlp {ver} 已发布 {days} 天（>90），建议升级；旧版可能无法解析 YouTube 等站点"),
+                "msg": format!("yt-dlp {ver} 已发布 {days} 天（>90），请先升级；旧版常导致 YouTube JS challenge 解析失败"),
             }),
-            required: false,
+            required: true,
         };
     }
     CheckResult {
         key: "yt_dlp".into(),
         status: CheckStatus::Pass,
         data: json!({ "path": bin, "version": ver, "msg": format!("yt-dlp {ver}") }),
-        required: false,
+        required: true,
     }
 }
 
