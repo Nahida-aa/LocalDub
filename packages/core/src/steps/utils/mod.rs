@@ -252,21 +252,30 @@ pub fn ffmpeg_timeout(args: &[String], timeout_ms: u64) -> anyhow::Result<()> {
     let bin = ffmpeg_bin();
     let mut child = std::process::Command::new(&bin)
         .arg("-y")
+        // 关掉进度输出：长任务写满 stderr pipe 会让 ffmpeg 阻塞、永远不退出。
+        .args(["-nostats", "-loglevel", "error"])
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| anyhow::anyhow!("无法执行 {bin} (PATH 中未找到? 需安装): {e}"))?;
+    // 持续排空 stderr，避免 pipe 缓冲写满导致子进程卡死；同时保留错误文本用于诊断。
+    let stderr_handle = child.stderr.take().map(|mut out| {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut s = String::new();
+            let _ = out.read_to_string(&mut s);
+            s
+        })
+    });
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
+                let stderr = stderr_handle
+                    .and_then(|h| h.join().ok())
+                    .unwrap_or_default();
                 if !status.success() {
-                    let mut stderr = String::new();
-                    if let Some(mut out) = child.stderr.take() {
-                        use std::io::Read;
-                        let _ = out.read_to_string(&mut stderr);
-                    }
                     return Err(anyhow::anyhow!(
                         "{bin} 退出码 {:?}: {}",
                         status.code(),
