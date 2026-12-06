@@ -255,6 +255,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             &summary,
             &hotwords_str,
             &corrections_str,
+            &full_text,
         );
 
         // 全部句子一次处理：同一个 tool loop 上下文，部分成功由 loop 内部累积后继续补，

@@ -16,6 +16,7 @@ pub fn build_translate_system(
     summary: &str,
     hotwords_str: &str,
     corrections_str: &str,
+    full_text: &str,
 ) -> String {
     format!(
         "你是一个专业的{dst_lang_name}翻译助手。请将{src_lang_name}逐句翻译成{dst_lang_name}。\n\n\
@@ -24,6 +25,8 @@ pub fn build_translate_system(
 作者：{uploader}\n\
 描述：{description}\n\
 摘要：{summary}\n\n\
+# 完整原文（供理解跨句修饰关系；翻译时仍严格逐句对齐，不要合并或拆分）\n\
+{full_text}\n\n\
 # 翻译热词\n\
 {hotwords}\n\n\
 # ASR 纠错\n\
@@ -47,6 +50,12 @@ pub fn build_translate_system(
         },
         hotwords = hotwords_str,
         corrections = corrections_str,
+        // 与 preprocess 同款上限，避免超长视频把 system 撑爆。
+        full_text = if full_text.len() > 10000 {
+            &full_text[..10000]
+        } else {
+            full_text
+        },
     )
 }
 
