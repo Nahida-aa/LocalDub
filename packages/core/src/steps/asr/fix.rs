@@ -8,10 +8,11 @@ use crate::steps::utils::paths::{asr_fix, SrtJsonPath};
 use crate::steps::utils::{ensure_dir, now_iso, set_step_anyhow, StepPatch, StepStatus};
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
 
-/// 合并相邻碎段：前段原文结尾无句尾标点（。！？.!?）时与下一段合并，
+/// 合并相邻碎段：前段原文结尾无句尾标点（。！？.!?）或逗号（，,）时与下一段合并，
 /// 时间取并集、文本拼接（加空格）、idx 重排为 1-based。
+/// 逗号也视为分界：以逗号结尾的段不再向下合并（翻译前保持切分粒度）。
 fn merge_adjacent_segments(mut segs: Vec<subtitle::SubtitleSegment>) -> Vec<subtitle::SubtitleSegment> {
-    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    const SENTENCE_END: [char; 8] = ['。', '！', '？', '.', '!', '?', '，', ','];
     let mut out: Vec<subtitle::SubtitleSegment> = Vec::with_capacity(segs.len());
     for seg in segs.drain(..) {
         let can_merge = out.last().is_some_and(|prev| {
@@ -252,4 +253,50 @@ fn build_asr_fix_system_prompt(lang: &str, domain_hint: Option<&str>) -> String 
     }
     let _ = lang;
     prompt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_adjacent_segments;
+
+    fn seg(text: &str, start_ms: u32, end_ms: u32) -> subtitle::SubtitleSegment {
+        subtitle::SubtitleSegment {
+            idx: 0,
+            text: text.to_string(),
+            start_ms,
+            end_ms,
+        }
+    }
+
+    #[test]
+    fn comma_ends_segment_no_merge() {
+        let segs = vec![seg("台词上半句，", 0, 1000), seg("下半句。", 1000, 2000)];
+        let out = merge_adjacent_segments(segs);
+        assert_eq!(out.len(), 2, "逗号应作为分界，不与下一段合并");
+        assert_eq!(out[0].text, "台词上半句，");
+        assert_eq!(out[1].text, "下半句。");
+        assert_eq!(out[0].idx, 1);
+        assert_eq!(out[1].idx, 2);
+    }
+
+    #[test]
+    fn no_punctuation_merges_until_sentence_end() {
+        let segs = vec![
+            seg("没有标点", 0, 1000),
+            seg("继续", 1000, 2000),
+            seg("结束。", 2000, 3000),
+            seg("新句，", 3000, 4000),
+            seg("后半。", 4000, 5000),
+        ];
+        let out = merge_adjacent_segments(segs);
+        assert_eq!(out.len(), 3, "前三段合并到句尾；第四段以逗号分界，与第五段不合并");
+        assert_eq!(out[0].text, "没有标点 继续 结束。");
+        assert_eq!(out[0].start_ms, 0);
+        assert_eq!(out[0].end_ms, 3000);
+        assert_eq!(out[1].text, "新句，");
+        assert_eq!(out[2].text, "后半。");
+        for (i, s) in out.iter().enumerate() {
+            assert_eq!(s.idx, (i + 1) as u32);
+        }
+    }
 }
