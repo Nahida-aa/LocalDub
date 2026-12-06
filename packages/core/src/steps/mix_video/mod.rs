@@ -80,7 +80,13 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             let segs: SubtitleSegments = timings.into();
             segs.write_srt(&sub_path)
                 .map_err(|e| anyhow!("写字幕 SRT 失败: {e}"))?;
-            let filter = render_filter(&sub_path.to_string_lossy(), &style, cfg.max_height);
+            let filter = render_filter(
+                &sub_path.to_string_lossy(),
+                &style,
+                None,
+                "",
+                cfg.max_height,
+            );
             let (_enc, enc_args) = select_h264_encoder();
             let mut args: Vec<String> = vec![
                 "-i".into(),
@@ -117,7 +123,29 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             let bgm_file = bgm_path.as_path().to_path_buf();
 
             build_subtitle_srt_dub_branch(&mix_audio_timings_path, &sub_path)?;
-            let filter = render_filter(&sub_path.to_string_lossy(), &style, cfg.max_height);
+            // 原文在上？不：译文在上、原文在下。原文用现有 style（靠底），
+            // 译文 style 的 MarginV 上移一个字号，避免重叠。
+            let filter = if cfg.with_source_subtitle {
+                let src_srt = mix_video.join("source.srt");
+                build_source_srt_dub_branch(&mix_audio_timings_path, &src_srt)?;
+                let font_size = cfg.font_size.unwrap_or(24.0);
+                let dst_style = style_with_margin_offset(&style, font_size + 4.0);
+                render_filter(
+                    &sub_path.to_string_lossy(),
+                    &dst_style,
+                    Some(&src_srt.to_string_lossy()),
+                    &style,
+                    cfg.max_height,
+                )
+            } else {
+                render_filter(
+                    &sub_path.to_string_lossy(),
+                    &style,
+                    None,
+                    "",
+                    cfg.max_height,
+                )
+            };
             // 配音 + 背景音 sidechain 压缩混流
             let mixed_audio = mix_video.join("audio_mixed.m4a");
             let dub_gain = cfg.dub_gain;
@@ -243,10 +271,63 @@ fn sub_filter_arg(sub_path: &str, style: &str) -> String {
     format!("subtitles=filename='{escaped}':force_style='{style}'")
 }
 
+/// 把 style 里的 MarginV 增加 offset（ASS MarginV 是距底边距离，值越大越靠上）。
+fn style_with_margin_offset(style: &str, offset: f64) -> String {
+    let Some(pos) = style.find("MarginV=") else {
+        return style.to_string();
+    };
+    let start = pos + "MarginV=".len();
+    let end = style[start..]
+        .find(',')
+        .map(|i| start + i)
+        .unwrap_or(style.len());
+    let Ok(cur) = style[start..end].parse::<f64>() else {
+        return style.to_string();
+    };
+    format!("{}{}{}", &style[..start], cur + offset, &style[end..])
+}
+
+/// dub 分支: 从 mix_audio/timings.json 生成原文 SRT（与译文同时间轴，文本取 source）。
+fn build_source_srt_dub_branch(
+    mix_audio_timings_path: &crate::steps::utils::paths::mix_audio::TimingsPath,
+    sub_path: &std::path::Path,
+) -> anyhow::Result<()> {
+    let data = MixAudioOutputTimings::read(mix_audio_timings_path)
+        .map_err(|e| anyhow!("读取 timings 失败: {e}"))?;
+    let segs = crate::steps::utils::srt::SubtitleSegments(
+        data.segments
+            .into_iter()
+            .map(|t| subtitle::SubtitleSegment {
+                text: t.timing.text.trim().to_string(),
+                start_ms: t.actual_start,
+                end_ms: t.actual_end,
+            })
+            .collect(),
+    );
+    segs.write_srt(sub_path)
+        .map_err(|e| anyhow!("写原文 SRT 失败: {e}"))
+}
+
 /// 烧录字幕 + 按 max_height 降分辨率。顺序：subtitles → scale，
 /// 字幕按 PlayResY=288 渲染后随视频一起缩放，视觉字号比例保持不变。
-fn render_filter(sub_path: &str, style: &str, max_height: u32) -> String {
+///
+/// `source_srt` / `source_style` 同时给出时再叠一条原文（译文在上、原文在下）：
+/// 原文用现有 style（MarginV 小 = 靠底），译文 MarginV 上移一个字号。
+fn render_filter(
+    sub_path: &str,
+    style: &str,
+    source_srt: Option<&str>,
+    source_style: &str,
+    max_height: u32,
+) -> String {
     let subs = sub_filter_arg(sub_path, style);
+    let subs = if let Some(src) = source_srt {
+        // 原文先画（底层），译文后画（上层）；译文 MarginV 需避开原文。
+        let src_subs = sub_filter_arg(src, source_style);
+        format!("{src_subs},{subs}")
+    } else {
+        subs
+    };
     if max_height == 0 {
         return subs;
     }

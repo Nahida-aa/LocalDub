@@ -95,6 +95,10 @@ pub struct MixVideoArgs {
     /// 4K 输入在 iGPU 上编码极慢（780M VCN 4K ~0.43x），降到 1080p 可显著提速。
     #[serde(default = "default_max_height")]
     pub max_height: u32,
+    /// 烧录原文文本字幕（默认 false）。开启后译文在上、原文在下，两条同时烧进视频。
+    /// 原文取 mix_audio/timings.json 的 source text，时序与译文一致。
+    #[serde(default)]
+    pub with_source_subtitle: bool,
 }
 
 fn default_max_height() -> u32 {
@@ -116,6 +120,7 @@ impl Default for MixVideoArgs {
             dub_gain: default_dub_gain(),
             with_only_subtitle: false,
             max_height: default_max_height(),
+            with_source_subtitle: false,
         }
     }
 }
