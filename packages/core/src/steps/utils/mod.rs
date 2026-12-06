@@ -246,6 +246,59 @@ pub fn ffmpeg(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// H.264 编码器候选（按平台）。硬件编码优先，libx264 兜底。
+/// 与 YouDub 的 `_VIDEO_ENCODER_CANDIDATES` 同款思路。
+fn h264_encoder_candidates() -> &'static [&'static str] {
+    #[cfg(target_os = "windows")]
+    {
+        &["h264_nvenc", "h264_qsv", "h264_amf", "libx264"]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &["h264_videotoolbox", "libx264"]
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        &["h264_amf", "h264_qsv", "h264_nvenc", "libx264"]
+    }
+}
+
+/// 探测一个编码器是否真能工作（ffmpeg 注册了不代表有可用设备，
+/// 例如 AMF 缺 libamfrt64.so、QSV 无设备等，都会在创建编码器时失败）。
+fn encoder_works(encoder: &str) -> bool {
+    let bin = ffmpeg_bin();
+    std::process::Command::new(&bin)
+        .args([
+            "-hide_banner", "-nostats", "-loglevel", "error",
+            // AMF 对最小分辨率有要求（64x64 会报 AMF_OUT_OF_RANGE），用真实场景尺寸探测。
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30",
+            "-t", "0.5", "-c:v", encoder, "-f", "null", "-",
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// 选一个可用的 H.264 编码器。每次调用都实测（缓存无必要，编码一次相对整段渲染极短）。
+/// 返回 (编码器名, 该编码器的参数)；调用方把参数拼进 ffmpeg 命令。
+pub fn select_h264_encoder() -> (&'static str, Vec<String>) {
+    for enc in h264_encoder_candidates() {
+        if encoder_works(enc) {
+            let args = match *enc {
+                // AMF 的_usage_/quality 参数与 libx264 不同，用通用 quality 控制。
+                "h264_amf" => vec!["-c:v".into(), enc.to_string(), "-quality".into(), "balanced".into(), "-rc".into(), "cqp".into(), "-qp_i".into(), "23".into(), "-qp_p".into(), "23".into()],
+                "h264_nvenc" => vec!["-c:v".into(), enc.to_string(), "-preset".into(), "p4".into(), "-rc".into(), "vbr".into(), "-cq".into(), "23".into(), "-b:v".into(), "0".into()],
+                "h264_qsv" => vec!["-c:v".into(), enc.to_string(), "-preset".into(), "fast".into(), "-global_quality".into(), "23".into()],
+                "h264_videotoolbox" => vec!["-c:v".into(), enc.to_string(), "-q:v".into(), "65".into()],
+                _ => vec!["-c:v".into(), enc.to_string(), "-preset".into(), "fast".into(), "-crf".into(), "23".into()],
+            };
+            tracing::info!(target: "mix_video", "选用 H.264 编码器: {enc}");
+            return (enc, args);
+        }
+    }
+    unreachable!("libx264 是兜底候选")
+}
+
 /// 带超时的 ffmpeg 执行 (毫秒)。用于 mix_video 等长编码 (镜像 TS `ffmpeg(args, 300_000)`)。
 pub fn ffmpeg_timeout(args: &[String], timeout_ms: u64) -> anyhow::Result<()> {
     use std::process::Stdio;

@@ -16,9 +16,13 @@ use crate::steps::utils::paths::VideoSourcePath;
 use crate::steps::utils::srt::SubtitleSegments;
 use crate::steps::utils::{
     default_font, ensure_dir, ffmpeg_timeout, final_video_dir, probe_video_resolution,
-    set_step_anyhow, StepPatch, StepStatus,
+    select_h264_encoder, set_step_anyhow, StepPatch, StepStatus,
 };
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
+
+/// 视频渲染超时：4K 软编约 0.25x，18 分钟视频要 ~72 分钟；硬件编码（AMF）约 0.7x。
+/// 给 2 小时上限，避免长视频被误杀。
+const RENDER_TIMEOUT_MS: u64 = 7_200_000;
 
 /// 入口 (镜像 TS `stepMixVideo`)。
 ///
@@ -77,31 +81,27 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             segs.write_srt(&sub_path)
                 .map_err(|e| anyhow!("写字幕 SRT 失败: {e}"))?;
             let filter = sub_filter_arg(&sub_path.to_string_lossy(), &style);
-            ffmpeg_timeout(
-                &[
-                    "-i".into(),
-                    video_file_path.clone(),
-                    "-vf".into(),
-                    filter,
-                    "-map".into(),
-                    "0:v:0".into(),
-                    "-map".into(),
-                    "0:a:0".into(),
-                    "-c:v".into(),
-                    "libx264".into(),
-                    "-preset".into(),
-                    "fast".into(),
-                    "-crf".into(),
-                    "23".into(),
-                    "-c:a".into(),
-                    "copy".into(),
-                    "-movflags".into(),
-                    "+faststart".into(),
-                    final_video.to_string_lossy().to_string(),
-                ],
-                300_000,
-            )
-            .map_err(|e| anyhow!("mix_video (subtitle) ffmpeg 失败: {e}"))?;
+            let (_enc, enc_args) = select_h264_encoder();
+            let mut args: Vec<String> = vec![
+                "-i".into(),
+                video_file_path.clone(),
+                "-vf".into(),
+                filter,
+                "-map".into(),
+                "0:v:0".into(),
+                "-map".into(),
+                "0:a:0".into(),
+            ];
+            args.extend(enc_args);
+            args.extend([
+                "-c:a".into(),
+                "copy".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                final_video.to_string_lossy().to_string(),
+            ]);
+            ffmpeg_timeout(&args, RENDER_TIMEOUT_MS)
+                .map_err(|e| anyhow!("mix_video (subtitle) ffmpeg 失败: {e}"))?;
         }
         MixVideoBranch::Dub {
             dubbing_path,
@@ -148,34 +148,30 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             )
             .map_err(|e| anyhow!("mix_video 音频混流 ffmpeg 失败: {e}"))?;
 
-            ffmpeg_timeout(
-                &[
-                    "-i".into(),
-                    video_file_path.clone(),
-                    "-i".into(),
-                    mixed_audio.to_string_lossy().to_string(),
-                    "-vf".into(),
-                    filter,
-                    "-map".into(),
-                    "0:v:0".into(),
-                    "-map".into(),
-                    "1:a:0".into(),
-                    "-c:v".into(),
-                    "libx264".into(),
-                    "-preset".into(),
-                    "fast".into(),
-                    "-crf".into(),
-                    "23".into(),
-                    "-c:a".into(),
-                    "aac".into(),
-                    "-movflags".into(),
-                    "+faststart".into(),
-                    "-shortest".into(),
-                    final_video.to_string_lossy().to_string(),
-                ],
-                300_000,
-            )
-            .map_err(|e| anyhow!("mix_video (dub) ffmpeg 失败: {e}"))?;
+            let (_enc, enc_args) = select_h264_encoder();
+            let mut args: Vec<String> = vec![
+                "-i".into(),
+                video_file_path.clone(),
+                "-i".into(),
+                mixed_audio.to_string_lossy().to_string(),
+                "-vf".into(),
+                filter,
+                "-map".into(),
+                "0:v:0".into(),
+                "-map".into(),
+                "1:a:0".into(),
+            ];
+            args.extend(enc_args);
+            args.extend([
+                "-c:a".into(),
+                "aac".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                "-shortest".into(),
+                final_video.to_string_lossy().to_string(),
+            ]);
+            ffmpeg_timeout(&args, RENDER_TIMEOUT_MS)
+                .map_err(|e| anyhow!("mix_video (dub) ffmpeg 失败: {e}"))?;
         }
     }
 
