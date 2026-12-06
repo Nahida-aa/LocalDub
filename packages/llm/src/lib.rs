@@ -258,10 +258,10 @@ pub trait ToolHandler: Send + Sync {
     }
     /// 执行工具，接收归一化后的 Input Value：Ok 返回本轮结果，Err 作为 feedback 回传重试。
     fn handle(&self, input: &serde_json::Value) -> Result<String, String>;
-    /// 本轮结果是否已满足全部需求。默认 true（一次成功即终止）。
-    /// 返回 Ok(false) 时 loop 会继续，并把 feedback 回传给模型；已成功的结果由 loop 累积。
-    fn is_complete(&self, _output: &str) -> Result<bool, String> {
-        Ok(true)
+    /// 累积结果中还缺哪些序号（1-based）。默认空 = 已完成（一次成功即终止）。
+    /// 非空时 loop 会在同一上下文回传明确的缺失清单，让模型只补这些。
+    fn missing_ids(&self, _output: &str) -> Result<Vec<u32>, String> {
+        Ok(vec![])
     }
 }
 
@@ -416,18 +416,21 @@ where
                     }
                 }
             }
-            // handler 判断是否已满足全部需求（默认 true = 一次成功即终止）。
+            // handler 返回还缺哪些序号；空 = 全部齐全，终止。
             let merged = serde_json::Value::Object(accumulated.clone()).to_string();
-            match handler.is_complete(&merged) {
-                Ok(true) => return Ok(merged),
-                Ok(false) => {
-                    // 未齐全：把"已收到哪些"作为新的 user 消息追加到同一上下文，
-                    // 让模型下一轮只补缺失的（保持原编号）。
+            match handler.missing_ids(&merged) {
+                Ok(missing) if missing.is_empty() => return Ok(merged),
+                Ok(missing) => {
+                    // 明确列出缺失序号（不回传已收到的全部内容），让模型只补这些。
+                    let list: Vec<String> = missing.iter().map(u32::to_string).collect();
                     let feedback = format!(
-                        "已收到 {} 项：{}。请只返回缺失的项，使用相同的数字 key，不要重复已收到的。",
+                        "已收到 {} 项，还缺 {} 项：{}。请只返回这些序号的译文，使用相同的数字 key，不要重复已收到的。",
                         accumulated.len(),
-                        serde_json::Value::Object(accumulated.clone()).to_string()
+                        missing.len(),
+                        list.join(", ")
                     );
+                    tracing::info!(target: "llm", tool = handler.name(), turn,
+                        "部分结果：已收到 {} 项，缺 {} 项", accumulated.len(), missing.len());
                     messages.push(ChatMessage::user(feedback));
                 }
                 Err(fb) => {
@@ -658,11 +661,13 @@ impl ToolHandler for TranslationToolHandler {
         serde_json::to_string(input).map_err(|e| format!("序列化结果失败: {e}"))
     }
 
-    fn is_complete(&self, output: &str) -> Result<bool, String> {
+    fn missing_ids(&self, output: &str) -> Result<Vec<u32>, String> {
         let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(output)
             .map_err(|e| format!("累积结果不是 JSON 对象: {e}"))?;
-        // 1..N 全部齐全才算完成；缺失的交给 tool loop 在同一上下文继续补。
-        Ok((1..=self.n).all(|i| map.contains_key(&i.to_string())))
+        // 只报缺失序号，不回传已收到的 171 项——否则模型看不出自己漏了哪些。
+        Ok((1..=self.n as u32)
+            .filter(|i| !map.contains_key(&i.to_string()))
+            .collect())
     }
 }
 
