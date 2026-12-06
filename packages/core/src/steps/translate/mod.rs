@@ -7,7 +7,7 @@
 //! - 目标语言 input > auto 推断 (resolve_language), 由 TranslateOutput::write 落定
 //! - 有 ytdlp_info.json 时先做 preprocess (summary/hotwords/corrections) 注入系统提示
 //! - 批量 BATCH_SIZE=50, 每批 3 次重试; 目标非中文时校验译文中文占比 < 0.3
-//! - 破折号 `——` 替换为逗号
+//! - 破折号 `——` 替换为逗号；段尾句号去掉（字幕习惯，逗号/问号等保留）
 
 pub mod args;
 pub mod batch;
@@ -27,6 +27,35 @@ use crate::steps::utils::{
 };
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
 use crate::utils::file_ops::write_json_pretty;
+
+/// 译文后处理：破折号 → 逗号；去掉段尾句号。
+///
+/// 字幕排版习惯不以句号结尾，但逗号/问号/感叹号/省略号等其他标点保留。
+/// 中文 `。` 直接去掉；英文 `.` 保守处理——保留省略号（`...`）和常见缩写
+/// （`Mr.` / `Dr.` / `U.S.` 等），只去掉普通句尾的单个点。
+fn normalize_translation_text(s: &str) -> String {
+    let s = s.replace("——", "，");
+    let t = s.trim_end();
+
+    if t.ends_with('。') {
+        return t.trim_end_matches('。').trim_end().to_string();
+    }
+
+    if t.ends_with('.') && !t.ends_with("..") {
+        let before = t[..t.len() - 1].trim_end();
+        // 缩写保护：Mr./Dr./Prof. 等词缩写，以及 U.S./a.m. 等字母缩写。
+        let word_abbrev = ["Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St", "vs", "etc", "Inc", "Ltd", "Co"];
+        let last_word = before.split_whitespace().last().unwrap_or("");
+        let is_abbrev = word_abbrev.iter().any(|w| last_word.eq_ignore_ascii_case(w))
+            || (before.chars().last().is_some_and(|c| c.is_ascii_alphabetic())
+                && before.chars().rev().nth(1) == Some('.'));
+        if !is_abbrev {
+            return before.to_string();
+        }
+    }
+
+    t.to_string()
+}
 
 /// 读视频元信息 → [`MetaView`]。
 ///
@@ -286,7 +315,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
                     for (k, r) in results.into_iter().enumerate() {
                         let gi = k; // 单批模式
                         if gi < dsts.len() {
-                            dsts[gi] = Some(r.replace("——", "，"));
+                            dsts[gi] = Some(normalize_translation_text(&r));
                         }
                     }
                     completed.insert(i);
@@ -296,7 +325,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
                     for (k, opt) in e.filled.into_iter().enumerate() {
                         let gi = k; // 单批模式
                         if gi < dsts.len() {
-                            dsts[gi] = opt.map(|s| s.replace("——", "，"));
+                            dsts[gi] = opt.map(|s| normalize_translation_text(&s));
                         }
                     }
                     partial::write_partial(
@@ -398,6 +427,28 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
 mod tests {
     use super::*;
     use crate::steps::utils::resolve_language;
+
+    #[test]
+    fn normalize_translation_strips_trailing_period_keeps_other_punctuation() {
+        // 中文句号去掉，逗号/问号/感叹号/省略号保留
+        assert_eq!(normalize_translation_text("敬请期待更多信息。"), "敬请期待更多信息");
+        assert_eq!(normalize_translation_text("你好，世界。"), "你好，世界");
+        assert_eq!(normalize_translation_text("这是问句？"), "这是问句？");
+        assert_eq!(normalize_translation_text("太好了！"), "太好了！");
+        assert_eq!(normalize_translation_text("逗号结尾，"), "逗号结尾，");
+        assert_eq!(normalize_translation_text("省略号……"), "省略号……");
+        // 尾部空白与多个句号
+        assert_eq!(normalize_translation_text("译文。  "), "译文");
+        assert_eq!(normalize_translation_text("译文。。"), "译文");
+        // 破折号替换保留（原有行为）
+        assert_eq!(normalize_translation_text("甲——乙。"), "甲，乙");
+        // 英文句号：普通句尾去掉，省略号/缩写保留
+        assert_eq!(normalize_translation_text("Hello world."), "Hello world");
+        assert_eq!(normalize_translation_text("Wait..."), "Wait...");
+        assert_eq!(normalize_translation_text("It's from Mr."), "It's from Mr.");
+        assert_eq!(normalize_translation_text("See U.S."), "See U.S.");
+        assert_eq!(normalize_translation_text("Next."), "Next");
+    }
     use crate::workflow::step_ctx::MyStepCtx;
     use serde_json::json;
 
