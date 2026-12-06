@@ -80,6 +80,14 @@ pub struct AsrArgs {
     /// whisper.cpp: 按词边界分割
     #[serde(default)]
     pub split_on_word: bool,
+    /// whisper.cpp: 最大文本上下文 token 数 (`-mc` / `--max-context`)。
+    ///
+    /// 默认 -1（whisper.cpp 默认，无限上下文）。设 0 关闭前文上下文，
+    /// 等价于 openai-whisper 的 `condition_on_previous_text=False`，可抑制
+    /// 静音段滚雪球式幻觉（如结尾重复 "Stay tuned for more information."）。
+    /// None = 不传该参数，沿用 whisper.cpp 默认。
+    #[serde(default)]
+    pub max_context: Option<i32>,
 }
 
 impl Default for AsrArgs {
@@ -97,6 +105,7 @@ impl Default for AsrArgs {
             temperature: default_temperature(),
             max_len: default_max_len(),
             split_on_word: false,
+            max_context: None,
         }
     }
 }

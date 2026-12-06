@@ -147,6 +147,10 @@ pub async fn step_asr(sc: impl StepCtxView, deps: AsrDeps) -> anyhow::Result<()>
         whisper_args.push("--max-len".into());
         whisper_args.push(cfg.max_len.to_string());
     }
+    if let Some(mc) = cfg.max_context {
+        whisper_args.push("--max-context".into());
+        whisper_args.push(mc.to_string());
+    }
     if cfg.split_on_word {
         whisper_args.push("--split-on-word".into());
     }
@@ -535,6 +539,17 @@ mod tests {
         assert_eq!(a.no_speech_thold, 0.6);
         assert_eq!(a.temperature, 0.0);
         assert!(!a.vad);
+        assert_eq!(a.max_context, None, "默认不传 -mc，沿用 whisper.cpp 默认 -1");
+    }
+
+    #[test]
+    fn asr_max_context_parses_from_input() {
+        let a: AsrArgs = serde_json::from_value(json!({"max_context": 0})).unwrap();
+        assert_eq!(a.max_context, Some(0));
+        let a: AsrArgs = serde_json::from_value(json!({"max_context": null})).unwrap();
+        assert_eq!(a.max_context, None);
+        let a: AsrArgs = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(a.max_context, None);
     }
 
     #[tokio::test]
