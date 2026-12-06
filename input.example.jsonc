@@ -2,22 +2,22 @@
   "$schema": "./input.schema.json",
   "command": "workflow",
   "workflow": {
-    "action": "resume",
-    "url": "/home/aa/下载/读档妖妃蛊惑人心，暴君他失控了啊",
-    "video_dir": "workfolder/读档妖妃蛊惑人心，暴君他失控了啊/84",
+    "action": "start",
+    "url": "https://www.youtube.com/watch?v=q7seckj1hwM",
+    "video_dir": "workfolder/Artem_Kirsanov/q7seckj1hwM",
     "resume_from": [],
     "target_step": [],
     "output_mode": "dub",
-    "subtitle_source": "sf_ocr",
-    "source_lang": "zh",
-    "target_lang": "vi",
+    "subtitle_source": "asr",
+    "source_lang": "en",
+    "target_lang": "zh",
   },
   "video_action": {
     "action": "generate_meta",
     "video_dir": "workfolder/师尊带我炸修真/17",
   },
   "query": {
-    "action": "get_group_list"
+    "action": "get_group_list",
   },
   "check": {
     "type": "font",
@@ -27,7 +27,10 @@
     "targets": [],
   },
   "llm_providers": {
-    "default": { "base_url": "", "default_model": "" },
+    "agnes": {
+      "base_url": "https://apihub.agnes-ai.com/v1",
+      "default_model": "agnes-3.0-flash",
+    },
   },
   "servers": {
     "action": "discovery",
@@ -56,11 +59,16 @@
     },
     "asr_ocr": {
       "runtime": "ort-rust",
+      "device": "directml",
       "text_confidence_threshold": 0.45,
     },
     "asr_ocr_fix": {
       "is_resample": false,
       "llm_fix": true,
+    },
+    "sf_ocr": {
+      "runtime": "ort-rust",
+      "device": "directml",
     },
     "sf_ocr_fix": {
       "llm_fix": true,
