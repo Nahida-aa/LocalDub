@@ -2129,6 +2129,17 @@
           ],
           "description": " ASS 字幕字体名 (须系统已安装), 默认 Noto Sans CJK SC"
         },
+        "font_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": " 字幕主色。默认黄色。\n\n 两种写法：ASS 原生 `&HAABBGGRR`（如 `&H0000FFFF` = 黄），或 6 位 RGB hex\n （如 `FFFF00` / `#FFFF00` = 黄，内部转成 ASS 的 BGR 顺序）。"
+        },
         "srt_path": {
           "anyOf": [
             {
@@ -2181,6 +2192,7 @@
         "outline",
         "shadow",
         "font",
+        "font_color",
         "srt_path",
         "bgm_path",
         "bgm_gain",
@@ -2837,6 +2849,17 @@
             }
           ],
           "description": " ASS 字幕字体名 (须系统已安装), 默认 Noto Sans CJK SC"
+        },
+        "font_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": " 字幕主色。默认黄色。\n\n 两种写法：ASS 原生 `&HAABBGGRR`（如 `&H0000FFFF` = 黄），或 6 位 RGB hex\n （如 `FFFF00` / `#FFFF00` = 黄，内部转成 ASS 的 BGR 顺序）。"
         },
         "srt_path": {
           "anyOf": [

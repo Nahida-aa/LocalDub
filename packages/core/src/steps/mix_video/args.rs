@@ -75,6 +75,12 @@ pub struct MixVideoArgs {
     /// ASS 字幕字体名 (须系统已安装), 默认 Noto Sans CJK SC
     #[serde(default)]
     pub font: Option<String>,
+    /// 字幕主色。默认黄色。
+    ///
+    /// 两种写法：ASS 原生 `&HAABBGGRR`（如 `&H0000FFFF` = 黄），或 6 位 RGB hex
+    /// （如 `FFFF00` / `#FFFF00` = 黄，内部转成 ASS 的 BGR 顺序）。
+    #[serde(default)]
+    pub font_color: Option<String>,
     /// 调试使用: 外部 srt 路径
     #[serde(default)]
     pub srt_path: Option<String>,
@@ -114,6 +120,7 @@ impl Default for MixVideoArgs {
             outline: default_outline(),
             shadow: default_shadow(),
             font: None,
+            font_color: None,
             srt_path: None,
             bgm_path: None,
             bgm_gain: default_bgm_gain(),

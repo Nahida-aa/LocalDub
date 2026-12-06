@@ -431,6 +431,36 @@ fn infer_margin_v(video_dir: &str) -> Option<f64> {
     Some((video_height - top_y + 4.0) * 288.0 / video_height)
 }
 
+/// 解析字幕颜色为 ASS 的 `&HAABBGGRR` 格式。
+///
+/// - `&H...`：原样使用（调用方自行保证合法）；
+/// - 6 位 hex（`RRGGBB` 或 `#RRGGBB`）：转成 ASS 的 BGR 顺序，alpha 置 00；
+/// - 其他/解析失败：回退黄色 `&H0000FFFF`。
+fn resolve_font_color(color: Option<&str>) -> String {
+    const DEFAULT: &str = "&H0000FFFF"; // 黄
+    let Some(raw) = color else {
+        return DEFAULT.to_string();
+    };
+    let raw = raw.trim();
+    if raw.starts_with("&H") || raw.starts_with("&h") {
+        return raw.to_string();
+    }
+    let hex = raw.strip_prefix('#').unwrap_or(raw);
+    if hex.len() != 6 {
+        return DEFAULT.to_string();
+    }
+    let Ok(r) = u8::from_str_radix(&hex[0..2], 16) else {
+        return DEFAULT.to_string();
+    };
+    let Ok(g) = u8::from_str_radix(&hex[2..4], 16) else {
+        return DEFAULT.to_string();
+    };
+    let Ok(b) = u8::from_str_radix(&hex[4..6], 16) else {
+        return DEFAULT.to_string();
+    };
+    format!("&H00{b:02X}{g:02X}{r:02X}")
+}
+
 /// 探测字幕样式 (字号/边距/对齐/描边/阴影/字体) (镜像 TS `probeStyle`)。
 fn probe_style(
     video_file: &str,
@@ -460,8 +490,9 @@ fn probe_style(
     let outline = cfg.outline;
     let shadow = cfg.shadow;
     let font = cfg.font.clone().unwrap_or_else(|| default_font(dst_lang));
+    let font_color = resolve_font_color(cfg.font_color.as_deref());
     format!(
-        "FontName={font},FontSize={font_size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle={},Outline={outline},Shadow={shadow},Alignment={alignment_num},MarginV={margin_v}",
+        "FontName={font},FontSize={font_size},PrimaryColour={font_color},OutlineColour=&H00000000,BorderStyle={},Outline={outline},Shadow={shadow},Alignment={alignment_num},MarginV={margin_v}",
         if outline > 0.0 { 1 } else { 0 }
     )
 }
@@ -558,6 +589,22 @@ mod tests {
         assert!(style.contains("MarginV=5"));
         assert!(style.contains("Alignment=2"));
         assert!(style.contains("FontName=Noto Sans CJK SC") || style.contains("FontName=Arial"));
+        assert!(style.contains("PrimaryColour=&H0000FFFF"), "默认黄色");
+    }
+
+    #[test]
+    fn resolve_font_color_formats() {
+        // 默认与非法值回退黄色
+        assert_eq!(resolve_font_color(None), "&H0000FFFF");
+        assert_eq!(resolve_font_color(Some("not-a-color")), "&H0000FFFF");
+        // ASS 原生值原样使用
+        assert_eq!(resolve_font_color(Some("&H00FF0000")), "&H00FF0000");
+        // 6 位 RGB hex → ASS BGR 顺序（黄 FFFF00 → 00FFFF）
+        assert_eq!(resolve_font_color(Some("FFFF00")), "&H0000FFFF");
+        assert_eq!(resolve_font_color(Some("#FF0000")), "&H000000FF"); // 红 → BGR 0000FF
+        assert_eq!(resolve_font_color(Some("00FF00")), "&H0000FF00"); // 绿
+        // 显式白
+        assert_eq!(resolve_font_color(Some("FFFFFF")), "&H00FFFFFF");
     }
 
     #[test]
