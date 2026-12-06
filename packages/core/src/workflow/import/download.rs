@@ -117,6 +117,14 @@ pub fn import_video(input: &Input) -> anyhow::Result<(WorkflowState, Input)> {
 }
 
 /// 下载/复制视频并转码 + 抽音频 (镜像 TS `downloadVideo`)。
+/// 已存在的文件是否可复用：存在 + ffprobe 能读出时长（挡住半截/损坏文件）。
+/// 视频与音频都用它判定。
+fn reusable_media(path: &std::path::Path) -> bool {
+    path.is_file()
+        && std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
+        && crate::steps::utils::probe_duration_ms(&path.to_string_lossy()) > 0
+}
+
 pub fn download_video(
     url: &str,
     source: VideoSource,
@@ -154,33 +162,45 @@ pub fn download_video(
             .context("抽取音频失败")?;
         }
         VideoSource::Youtube | VideoSource::Bilibili => {
-            let mut yt_args: Vec<String> = vec![
-                "-f".into(),
-                "bestaudio[ext=m4a]+bestvideo[ext=mp4]/best[ext=mp4]/best".into(),
-                "--merge-output-format".into(),
-                "mp4".into(),
-                "-o".into(),
-                video_dir
-                    .join(format!("{video_id}.%(ext)s"))
-                    .to_string_lossy()
-                    .into(),
-            ];
-            yt_args.extend(yt_dlp_ext_args.iter().cloned());
-            yt_args.push(url.to_string());
+            // 视频已存在且 ffprobe 可解析 → 直接复用，避免额外 yt-dlp 调用
+            // （覆盖「下载完但后续步骤失败、view.json 没写成」的重跑场景）。
+            let reused = reusable_media(&downloaded_video_path);
+            if reused {
+                info!("[import] 复用已下载视频: {}", downloaded_video_path.display());
+            } else {
+                let mut yt_args: Vec<String> = vec![
+                    "-f".into(),
+                    "bestaudio[ext=m4a]+bestvideo[ext=mp4]/best[ext=mp4]/best".into(),
+                    "--merge-output-format".into(),
+                    "mp4".into(),
+                    "-o".into(),
+                    video_dir
+                        .join(format!("{video_id}.%(ext)s"))
+                        .to_string_lossy()
+                        .into(),
+                ];
+                yt_args.extend(yt_dlp_ext_args.iter().cloned());
+                yt_args.push(url.to_string());
 
-            crate::workflow::import::util::run_yt_dlp_download(&yt_args)
-                .context("yt-dlp 下载失败")?;
+                crate::workflow::import::util::run_yt_dlp_download(&yt_args)
+                    .context("yt-dlp 下载失败")?;
+            }
 
-            // 不转码：yt-dlp 产物本身即视频源（可能是 AV1-in-mp4，4K 软编转码极慢且易失败）。
-            extract_audio(
-                downloaded_video_path.to_str().unwrap(),
-                audio_path.to_str().unwrap(),
-            )
-            .context("抽取音频失败")?;
+            // 音频已存在且可解析时也跳过抽取。
+            if !reusable_media(&audio_path) {
+                extract_audio(
+                    downloaded_video_path.to_str().unwrap(),
+                    audio_path.to_str().unwrap(),
+                )
+                .context("抽取音频失败")?;
+            } else {
+                info!("[import] 复用已抽取音频: {}", audio_path.display());
+            }
 
             // 可选: 下载平台自带字幕 (官方/自动) 落盘到 download/ 供后续分析/消费。
+            // 复用视频时跳过（字幕是 yt-dlp 这次下载的附带产物）。
             // best-effort: YouTube 现需 PO token, 无服务时失败仅告警, 不阻断主流程。
-            if download_subtitles {
+            if download_subtitles && !reused {
                 if let Err(e) = download_youtube_subtitles(url, &video_dir, yt_dlp_ext_args) {
                     warn!("[import] 字幕下载失败 (已忽略): {e}");
                 }
