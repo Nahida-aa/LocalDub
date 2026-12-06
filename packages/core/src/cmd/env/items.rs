@@ -418,13 +418,42 @@ pub fn check_ytdlp() -> CheckResult {
             required: false,
         };
     }
-    let ver = first_version(&out);
+    // yt-dlp 版本号形如 `2026.08.30.232658`（4 段），first_version 只认 3 段会返回空串。
+    let ver = out.lines().next().unwrap_or("").trim().to_string();
+    // yt-dlp 版本号形如 `2026.08.30.232658`（前 3 段是发布日期）。官方建议
+    // 90 天内升级；过期版本常导致 YouTube JS challenge 求解失败、只剩图片格式。
+    // 只告警不阻断（yt-dlp 是软依赖），也不自动升级。
+    let age_days = ytdlp_release_age_days(&ver);
+    if let Some(days) = age_days.filter(|d| *d > 90) {
+        return CheckResult {
+            key: "yt_dlp".into(),
+            status: CheckStatus::Warn,
+            data: json!({
+                "path": bin,
+                "version": ver,
+                "age_days": days,
+                "msg": format!("yt-dlp {ver} 已发布 {days} 天（>90），建议升级；旧版可能无法解析 YouTube 等站点"),
+            }),
+            required: false,
+        };
+    }
     CheckResult {
         key: "yt_dlp".into(),
         status: CheckStatus::Pass,
         data: json!({ "path": bin, "version": ver, "msg": format!("yt-dlp {ver}") }),
         required: false,
     }
+}
+
+/// 从 yt-dlp 版本前 3 段 `YYYY.MM.DD` 算出距今天数；解析失败返回 None。
+fn ytdlp_release_age_days(ver: &str) -> Option<i64> {
+    let mut it = ver.split('.');
+    let y: i32 = it.next()?.parse().ok()?;
+    let m: u32 = it.next()?.parse().ok()?;
+    let d: u32 = it.next()?.parse().ok()?;
+    let released = chrono::NaiveDate::from_ymd_opt(y, m, d)?;
+    let today = chrono::Utc::now().date_naive();
+    Some((today - released).num_days())
 }
 
 // ---------------------------------------------------------------------------
@@ -1834,9 +1863,22 @@ impl EnvKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Datelike as _;
     use std::io::Write as _;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn ytdlp_release_age_days_parses_date_version() {
+        let today = chrono::Utc::now().date_naive();
+        let recent = today - chrono::Duration::days(10);
+        let ver = format!("{}.{:02}.{:02}.000000", recent.year(), recent.month(), recent.day());
+        assert_eq!(ytdlp_release_age_days(&ver), Some(10));
+
+        // 非日期版本 / 非法日期 → None，不误报过期
+        assert_eq!(ytdlp_release_age_days("2024.13.99.123456"), None);
+        assert_eq!(ytdlp_release_age_days("unknown"), None);
+    }
 
     #[test]
     fn version_stamp_matches_tag_and_sha() {
