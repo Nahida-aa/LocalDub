@@ -21,6 +21,14 @@ pub struct AsrFixArgs {
     /// ASR 结果文件路径, 调试使用
     #[serde(default)]
     pub asr_file_path: Option<String>,
+    /// 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）
+    /// 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。
+    #[serde(default = "default_true")]
+    pub merge_adjacent_segments: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AsrFixArgs {
@@ -28,6 +36,7 @@ impl Default for AsrFixArgs {
         Self {
             llm_fix: LlmFixArgs::default(),
             asr_file_path: None,
+            merge_adjacent_segments: true,
         }
     }
 }

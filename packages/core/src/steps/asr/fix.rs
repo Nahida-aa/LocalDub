@@ -8,6 +8,36 @@ use crate::steps::utils::paths::{asr_fix, SrtJsonPath};
 use crate::steps::utils::{ensure_dir, now_iso, set_step_anyhow, StepPatch, StepStatus};
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
 
+/// 合并相邻碎段：前段原文结尾无句尾标点（。！？.!?）时与下一段合并，
+/// 时间取并集、文本拼接（加空格）、idx 重排为 1-based。
+fn merge_adjacent_segments(mut segs: Vec<subtitle::SubtitleSegment>) -> Vec<subtitle::SubtitleSegment> {
+    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    let mut out: Vec<subtitle::SubtitleSegment> = Vec::with_capacity(segs.len());
+    for seg in segs.drain(..) {
+        let can_merge = out.last().is_some_and(|prev| {
+            !prev
+                .text
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_some_and(|c| SENTENCE_END.contains(&c))
+                && seg.start_ms >= prev.start_ms
+        });
+        if can_merge {
+            let prev = out.last_mut().expect("checked above");
+            prev.text.push(' ');
+            prev.text.push_str(&seg.text);
+            prev.end_ms = prev.end_ms.max(seg.end_ms);
+        } else {
+            out.push(seg);
+        }
+    }
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
+}
+
 /// 入口 (镜像 TS `stepAsrFix`)。
 ///
 /// 意图面经 `sc.ctx().input()` 取（args / video_dir），事实面由装配层算好注入
@@ -138,6 +168,15 @@ pub async fn step_asr_fix(
             end_ms: s.end_ms,
         })
         .collect();
+    // 翻译前合并相邻碎段：让 translate 拿到完整句子，避免跨句修饰关系被切碎。
+    let srt_segs = if args.merge_adjacent_segments {
+        let merged = merge_adjacent_segments(srt_segs);
+        tracing::info!(target: "asr", "合并相邻段后 {} 段（原 {} 段）",
+            merged.len(), segments.len());
+        merged
+    } else {
+        srt_segs
+    };
     let srt_path = asr_fix::SrtPath::new(&video_dir);
     crate::steps::utils::write_srt_json(srt_path.as_path(), &srt_segs)?;
 
