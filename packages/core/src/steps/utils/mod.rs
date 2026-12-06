@@ -305,20 +305,51 @@ pub fn ffmpeg_timeout(args: &[String], timeout_ms: u64) -> anyhow::Result<()> {
     let bin = ffmpeg_bin();
     let mut child = std::process::Command::new(&bin)
         .arg("-y")
-        // 关掉进度输出：长任务写满 stderr pipe 会让 ffmpeg 阻塞、永远不退出。
-        .args(["-nostats", "-loglevel", "error"])
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| anyhow::anyhow!("无法执行 {bin} (PATH 中未找到? 需安装): {e}"))?;
-    // 持续排空 stderr，避免 pipe 缓冲写满导致子进程卡死；同时保留错误文本用于诊断。
-    let stderr_handle = child.stderr.take().map(|mut out| {
+    // 持续排空 stderr，避免 pipe 缓冲写满导致子进程卡死。
+    // 进度行（含 time=）采样打到日志，错误行全留用于诊断。
+    // 注意不能用 -nostats 关进度：用户需要看到长视频渲染的实时进度。
+    let stderr_handle = child.stderr.take().map(|out| {
         std::thread::spawn(move || {
-            use std::io::Read;
-            let mut s = String::new();
-            let _ = out.read_to_string(&mut s);
-            s
+            use std::io::Read as _;
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            let mut last_progress_log = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(5))
+                .unwrap_or_else(std::time::Instant::now);
+            let mut pending = String::new();
+            let mut reader = out;
+            loop {
+                let n = match reader.read(&mut buf) { Ok(0) | Err(_) => break, Ok(n) => n };
+                raw.extend_from_slice(&buf[..n]);
+                // ffmpeg 用 \r 刷新进度、\n 换行；两种分隔符都要即时处理，
+                // 否则进度会攒到进程结束才吐出，日志看不到实时状态。
+                for ch in buf[..n].iter().copied() {
+                    if ch == b'\r' || ch == b'\n' {
+                        if !pending.is_empty() {
+                            let line = std::mem::take(&mut pending);
+                            if line.contains("time=") && line.contains("speed=") {
+                                if last_progress_log.elapsed() >= std::time::Duration::from_secs(5) {
+                                    tracing::info!(target: "ffmpeg", "{}", line.trim());
+                                    last_progress_log = std::time::Instant::now();
+                                }
+                            } else if !line.trim().is_empty() {
+                                tracing::debug!(target: "ffmpeg", "{}", line.trim());
+                            }
+                        }
+                    } else {
+                        pending.push(ch as char);
+                    }
+                }
+            }
+            if !pending.is_empty() {
+                tracing::debug!(target: "ffmpeg", "{}", pending.trim());
+            }
+            String::from_utf8_lossy(&raw).into_owned()
         })
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
