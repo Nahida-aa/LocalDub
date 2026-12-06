@@ -38,7 +38,12 @@ fn build_spec() -> DagSpec<WorkflowInput, ()> {
             step_separate_after(sc, SeparateAfterDeps::from_input(&wfi)).await?;
             Ok(Value::Null)
         })
-        .node("asr", Vec::<&str>::new(), |sc, _deps| async move {
+        .node(
+            "asr",
+            // use_separated=true 时 asr 读 separate_after 的 gated/mixed（或退回 separate 人声），
+            // 必须等它产出；false 时只读原视频，等一个空转也安全。
+            ["separate_after"],
+            |sc, _deps| async move {
             let wfi = sc.ctx.input.clone();
             step_asr(sc, AsrDeps::from_input(&wfi)).await?;
             Ok(Value::Null)
