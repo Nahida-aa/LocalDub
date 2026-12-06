@@ -456,6 +456,102 @@ fn ytdlp_release_age_days(ver: &str) -> Option<i64> {
     Some((today - released).num_days())
 }
 
+/// yt-dlp 升级是网络+构建操作，可能超过通用 `try_exec` 的 10s，单独放宽。
+const YTDLP_UPGRADE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// ensure yt-dlp：按安装方式升级。
+///
+/// - uv tool 安装的（本机是 nightly）→ `uv tool upgrade yt-dlp`
+/// - 否则试 `yt-dlp -U`（官方/手动构建）
+/// - 都不行 → 保留原 check 结果（Fail），提示手动升级
+///
+/// 只作用于 yt-dlp 自身：`run_ensure` 对已 Pass 的项直接 continue，不会碰其它环境。
+pub async fn ensure_ytdlp() -> CheckResult {
+    let before = check_ytdlp();
+    let bin = std::env::var("YTDLP_BIN")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| which("yt-dlp"));
+
+    // 用专用超时执行升级命令（不走 10s 的 try_exec）。
+    let exec = |cmd: &str, args: &[&str]| {
+        crate::utils::process::run_cmd(
+            cmd,
+            args.iter().copied(),
+            None,
+            YTDLP_UPGRADE_TIMEOUT,
+            true,
+        )
+    };
+
+    let upgraded = if let Some(uv) = which("uv") {
+        let (ok, out, _) = exec(&uv, &["tool", "list"]);
+        if ok && out.lines().any(|l| {
+            let l = l.trim_start();
+            l.starts_with("yt-dlp ") || l == "yt-dlp"
+        }) {
+            let (ok, out, err) = exec(&uv, &["tool", "upgrade", "yt-dlp"]);
+            if ok {
+                Some(format!("uv tool upgrade yt-dlp: {}", first_line_or(&out, &err)))
+            } else {
+                Some(format!("uv tool upgrade yt-dlp 失败: {}", first_line_or(&err, &out)))
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let upgraded = match upgraded {
+        Some(s) => s,
+        None => match bin.as_deref() {
+            Some(bin) => {
+                let (ok, out, err) = exec(bin, &["-U"]);
+                if ok {
+                    format!("yt-dlp -U: {}", first_line_or(&out, &err))
+                } else {
+                    // 包管理器安装的 yt-dlp 会明确拒绝 -U，不把它当升级成功。
+                    return with_ensure_hint(before, "yt-dlp -U 不适用（包管理器/manual build 安装）；请手动升级");
+                }
+            }
+            None => return before,
+        },
+    };
+
+    let after = check_ytdlp();
+    if after.status == CheckStatus::Pass {
+        let mut data = after.data;
+        if let Some(obj) = data.as_object_mut() {
+            obj.insert("ensure".into(), json!(upgraded));
+        }
+        CheckResult { data, ..after }
+    } else {
+        with_ensure_hint(after, &format!("升级尝试失败: {upgraded}"))
+    }
+}
+
+fn first_line_or<'a>(primary: &'a str, fallback: &'a str) -> &'a str {
+    let p = primary.lines().next().unwrap_or("").trim();
+    if p.is_empty() {
+        fallback.lines().next().unwrap_or("").trim()
+    } else {
+        p
+    }
+}
+
+fn with_ensure_hint(mut r: CheckResult, hint: &str) -> CheckResult {
+    if let Some(obj) = r.data.as_object_mut() {
+        let msg = obj
+            .get("msg")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        obj.insert("msg".into(), json!(format!("{msg}；{hint}")));
+    }
+    r
+}
+
 // ---------------------------------------------------------------------------
 // 模型文件检查
 // ---------------------------------------------------------------------------
@@ -1812,6 +1908,7 @@ impl EnvKey {
         Some(match self {
             Self::Dotenv => ensure_dotenv(),
             Self::Openai => ensure_openai().await,
+            Self::YtDlp => ensure_ytdlp().await,
             Self::SubtitleFinderBin => ensure_release_bin(&SUBTITLE_FINDER).await,
             Self::SubtitleOcrBin => ensure_release_bin(&SUBTITLE_OCR).await,
             Self::SubtitleOcrPostBin => ensure_release_bin(&SUBTITLE_OCR_POST).await,
@@ -1831,6 +1928,7 @@ impl EnvKey {
             self,
             Self::Dotenv
                 | Self::Openai
+                | Self::YtDlp
                 | Self::SubtitleFinderBin
                 | Self::SubtitleOcrBin
                 | Self::SubtitleOcrPostBin
