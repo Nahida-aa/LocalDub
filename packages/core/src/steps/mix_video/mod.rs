@@ -129,7 +129,15 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
                 let src_srt = mix_video.join("source.srt");
                 build_source_srt_dub_branch(&mix_audio_timings_path, &src_srt)?;
                 let font_size = cfg.font_size.unwrap_or(24.0);
-                let dst_style = style_with_margin_offset(&style, font_size + 4.0);
+                // 译文在上、原文在下；原文可能是多行（显式 \n 或按宽度自动换行），
+                // 译文的底边必须高于原文顶边，否则多行原文会与译文重叠。
+                // 偏移 = 原文最大行数 × 行高 + 间隙。
+                let (video_width, _) = probe_video_resolution(&video_file_path);
+                let src_lines = max_subtitle_lines(&src_srt, video_width, font_size);
+                let line_height = font_size * 1.1;
+                let offset = src_lines as f64 * line_height + 4.0;
+                tracing::info!(target: "mix_video", source_lines = src_lines, offset, "字幕双语叠加偏移");
+                let dst_style = style_with_margin_offset(&style, offset);
                 render_filter(
                     &sub_path.to_string_lossy(),
                     &dst_style,
@@ -308,6 +316,50 @@ fn build_source_srt_dub_branch(
     );
     segs.write_srt(sub_path)
         .map_err(|e| anyhow!("写原文 SRT 失败: {e}"))
+}
+
+/// 估算 SRT 中单条 cue 最多会占多少渲染行。
+///
+/// libass 的换行有两个来源，都要计入，否则双语叠加时译文底边会压到多行原文：
+/// 1. SRT 文本里显式的 `\n`（`SubtitleSegments::read_srt` 会原样保留在 `text`）；
+/// 2. 单行文本过长时 libass 按渲染宽度自动折行——用字符宽度近似估算：
+///    ASCII 约半个字号，CJK 等宽字符约一个字号。PlayResX 取视频像素宽度
+///    （ffmpeg `subtitles` 滤镜默认 `original_size = 输入视频尺寸`）。
+///
+/// 读不到 / 解析失败时回退 1 行，保证调用方总能拿到可用偏移。
+fn max_subtitle_lines(srt_path: &std::path::Path, playres_x: u32, font_size: f64) -> usize {
+    let segs = match SubtitleSegments::read_srt(srt_path) {
+        Ok(s) => s,
+        Err(_) => return 1,
+    };
+    let width = playres_x as f64;
+    segs.0
+        .iter()
+        .map(|seg| {
+            seg.text.split('\n').map(|line| {
+                if font_size <= 0.0 || width <= 0.0 {
+                    return 1;
+                }
+                let mut used = 0.0;
+                let mut rows = 1;
+                for ch in line.chars() {
+                    let cw = if ch.is_ascii() {
+                        font_size * 0.5
+                    } else {
+                        font_size
+                    };
+                    used += cw;
+                    if used > width {
+                        rows += 1;
+                        used = cw;
+                    }
+                }
+                rows
+            }).sum::<usize>()
+        })
+        .max()
+        .unwrap_or(1)
+        .max(1)
 }
 
 /// 烧录字幕 + 按 max_height 降分辨率。顺序：subtitles → scale，
@@ -619,6 +671,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert!(infer_margin_v(dir.to_str().unwrap()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn tmp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tmp")
+            .join(format!("ld_mv_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn max_subtitle_lines_counts_explicit_and_wrapped_lines() {
+        let dir = tmp_dir("lines");
+        let srt = dir.join("sub.srt");
+        // 段1：显式 2 行；段2：单行但长度超过 400px 宽（字号 20，CJK≈20px/字，
+        // 400/20=20 字/行 → 30 字折成 2 行）；段3：1 行。
+        std::fs::write(
+            &srt,
+            "1\n00:00:00,000 --> 00:00:01,000\n第一行\nsecond line\n\n\
+             2\n00:00:01,000 --> 00:00:02,000\n这是一个非常非常非常非常非常长的中文字幕行需要自动换行处理\n\n\
+             3\n00:00:02,000 --> 00:00:03,000\n短\n",
+        )
+        .unwrap();
+        assert_eq!(max_subtitle_lines(&srt, 400, 20.0), 2);
+
+        // 宽度足够时不再自动换行，最大仍是显式 2 行。
+        assert_eq!(max_subtitle_lines(&srt, 4000, 20.0), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn max_subtitle_lines_falls_back_to_one_on_bad_srt() {
+        let dir = tmp_dir("bad_srt");
+        let srt = dir.join("bad.srt");
+        std::fs::write(&srt, "not a srt").unwrap();
+        assert_eq!(max_subtitle_lines(&srt, 1920, 24.0), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
