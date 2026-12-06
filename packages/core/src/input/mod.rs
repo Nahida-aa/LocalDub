@@ -75,6 +75,7 @@ pub enum Command {
     /// 对某个已导入视频任务的**非工作流**动作（status/get_workflow_ctx/generate_meta）。
     /// video_dir 必填——由 VideoActionArgs 的类型保证，不再是运行时检查。
     /// 工作流执行（start/resume）归 `Command::Workflow`。
+    #[serde(rename = "video_action")]
     VideoAction,
     /// 纯查询命令：不针对单个任务（get_group_list / list_queue）。
     Query,
@@ -560,6 +561,11 @@ mod tests {
         assert_eq!(ok.command, Command::VideoAction);
         assert_eq!(ok.video_action.as_ref().unwrap().video_dir, "workfolder/x");
         assert_eq!(ok.video_action.as_ref().unwrap().action, VideoAction::Status);
+        assert_eq!(
+            serde_json::to_value(ok.command).unwrap(),
+            serde_json::json!("video_action"),
+            "command 序列化应保持下划线，与字段 video_action 一致"
+        );
 
         // 缺 video_dir → 反序列化失败（类型层保证，不是 validate）
         let missing_dir: Result<Input, _> = serde_json::from_str(

@@ -21,6 +21,7 @@ const META_SYSTEM_PROMPT: &str = r#"你是视频章节摘要助手。根据给�
 
 {
   "title_translation": "标题的中文翻译(不包含作者)",
+  "description_translation": "视频简介的中文翻译(保留链接/emoji/换行/===== 分隔符等排版)",
   "chapters": [
     { "time": "MM:SS", "title": "该段简短中文标题", "summary": "该段内容摘要(2-4句)" }
   ]
@@ -28,14 +29,17 @@ const META_SYSTEM_PROMPT: &str = r#"你是视频章节摘要助手。根据给�
 
 要求:
 1. title_translation 把视频标题翻译成中文, 不含作者名
-2. chapters 按时间顺序组织, 覆盖整个视频主要内容, time 用 MM:SS 时间戳
-3. 每个 chapter 的 title 是该时间段的简短概括, summary 是该段内容摘要
-4. 只输出 JSON, 不要 markdown 代码块, 不要额外解释"#;
+2. description_translation 把用户消息里的"视频简介"完整翻译成中文；URL 一律原样保留不翻译，emoji 保留，原有换行与 ===== 分隔符保留；没有简介时输出空字符串
+3. chapters 按时间顺序组织, 覆盖整个视频主要内容, time 用 MM:SS 时间戳
+4. 每个 chapter 的 title 是该时间段的简短概括, summary 是该段内容摘要
+5. 只输出 JSON, 不要 markdown 代码块, 不要额外解释"#;
 
 /// LLM 输出的结构化章节摘要 (解析自 JSON)。
 #[derive(serde::Deserialize)]
 struct MetaResult {
     title_translation: String,
+    #[serde(default)]
+    description_translation: String,
     chapters: Vec<MetaChapter>,
 }
 
@@ -52,6 +56,7 @@ struct YtDlpInfo {
     uploader: String,
     upload_date: Option<String>,
     webpage_url: Option<String>,
+    description: Option<String>,
 }
 
 /// 生成 `{video_dir}/mix_video/meta.md`。
@@ -67,7 +72,11 @@ pub async fn generate_meta(input: &crate::input::Input, video_dir: &str) -> anyh
     }
 
     let info = read_ytdlp_info(video_dir);
-    let prompt = build_meta_prompt(&segs, info.as_ref().map(|i| i.title.as_str()));
+    let prompt = build_meta_prompt(
+        &segs,
+        info.as_ref().map(|i| i.title.as_str()),
+        info.as_ref().and_then(|i| i.description.as_deref()),
+    );
 
     let meta_args = &input.steps.meta;
     let provider =
@@ -138,6 +147,11 @@ fn assemble_meta_md(result: &MetaResult, info: Option<&YtDlpInfo>) -> String {
         }
         md.push('\n');
     }
+    // 视频简介译文（LLM 翻译，保留链接/emoji/排版）
+    if !result.description_translation.trim().is_empty() {
+        md.push_str(result.description_translation.trim());
+        md.push_str("\n\n");
+    }
     for c in &result.chapters {
         md.push_str(&format!("{} {}\n", c.time.trim(), c.title.trim()));
         if !c.summary.trim().is_empty() {
@@ -174,6 +188,7 @@ fn read_ytdlp_info(video_dir: &str) -> Option<YtDlpInfo> {
         uploader,
         upload_date: get("upload_date"),
         webpage_url: get("webpage_url"),
+        description: get("description"),
     })
 }
 
@@ -181,10 +196,25 @@ fn read_ytdlp_info(video_dir: &str) -> Option<YtDlpInfo> {
 ///
 /// 文本直接用 [`SubtitleSegments`] 的 `text`：SRT 文件里没有原文/译文之分，
 /// 不需要「dst 为空回退 text」那类的选择逻辑。
-fn build_meta_prompt(segs: &SubtitleSegments, title: Option<&str>) -> String {
+fn build_meta_prompt(
+    segs: &SubtitleSegments,
+    title: Option<&str>,
+    description: Option<&str>,
+) -> String {
     let mut p = String::new();
     if let Some(t) = title {
         p.push_str(&format!("视频标题：{}\n\n", t));
+    }
+    if let Some(d) = description.filter(|d| !d.trim().is_empty()) {
+        // 简介可能很长（含章节列表/链接），截断防止把 prompt 撑爆。
+        let cap = 3000;
+        let body = if d.chars().count() > cap {
+            let truncated: String = d.chars().take(cap).collect();
+            format!("{truncated}\n…（已截断）")
+        } else {
+            d.to_string()
+        };
+        p.push_str(&format!("视频简介（请完整翻译成中文）：\n{body}\n\n"));
     }
     p.push_str("字幕内容（时间戳 文本）：\n");
     for s in segs.iter() {
@@ -241,15 +271,36 @@ mod tests {
             start_ms: 160,
             end_ms: 4900,
         }]);
-        let p = build_meta_prompt(&segs, Some("I tried Compiled Typescript"));
+        let p = build_meta_prompt(
+            &segs,
+            Some("I tried Compiled Typescript"),
+            Some("Head to https://example.com for 10% off"),
+        );
         assert!(p.contains("视频标题：I tried Compiled Typescript"));
+        assert!(p.contains("视频简介（请完整翻译成中文）："));
+        assert!(p.contains("Head to https://example.com for 10% off"));
         assert!(p.contains("00:00 你知道 TypeScript 是什么样的"));
+    }
+
+    #[test]
+    fn build_meta_prompt_truncates_long_description() {
+        let segs = SubtitleSegments(vec![SubtitleSegment {
+            idx: 1,
+            text: "字幕".to_string(),
+            start_ms: 0,
+            end_ms: 1000,
+        }]);
+        let long = "x".repeat(3100);
+        let p = build_meta_prompt(&segs, None, Some(&long));
+        assert!(p.contains("已截断"));
+        assert!(p.matches('x').count() <= 3000);
     }
 
     #[test]
     fn assemble_meta_md_uses_llm_translation_and_info() {
         let result = MetaResult {
             title_translation: "我尝试了编译型 TypeScript".to_string(),
+            description_translation: "前往 https://example.com 享受 10% 折扣".to_string(),
             chapters: vec![MetaChapter {
                 time: "00:00".to_string(),
                 title: "TypeScript 的本质".to_string(),
@@ -261,6 +312,7 @@ mod tests {
             uploader: "The PrimeTime".to_string(),
             upload_date: Some("20260819".to_string()),
             webpage_url: Some("https://youtu.be/2g63UXaynaA".to_string()),
+            description: None,
         };
         let md = assemble_meta_md(&result, Some(&info));
         assert!(md.contains("## title"));
@@ -269,6 +321,7 @@ mod tests {
         assert!(md.contains("原视频：I tried Compiled Typescript"));
         assert!(md.contains("原作者：The PrimeTime"));
         assert!(md.contains("发布日期：2026-08-19"));
+        assert!(md.contains("前往 https://example.com 享受 10% 折扣"));
         assert!(md.contains("00:00 TypeScript 的本质"));
         assert!(md.contains("介绍 TypeScript 作为转译语言。"));
     }
@@ -277,6 +330,7 @@ mod tests {
     fn assemble_meta_md_without_info() {
         let result = MetaResult {
             title_translation: "标题".to_string(),
+            description_translation: String::new(),
             chapters: vec![],
         };
         let md = assemble_meta_md(&result, None);
