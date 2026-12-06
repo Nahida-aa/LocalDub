@@ -190,6 +190,54 @@ pub fn parse_json_reply(raw: &str) -> anyhow::Result<Value> {
     ))
 }
 
+/// 拼接两段文本：need_space=true 时在中间插空格（英文/数字），否则直接连（中文）。
+fn join_text(dst: &mut String, next: &str, need_space: bool) {
+    if dst.is_empty() {
+        dst.push_str(next);
+    } else if need_space {
+        dst.push(' ');
+        dst.push_str(next);
+    } else {
+        dst.push_str(next);
+    }
+}
+
+/// 合并相邻段：前段**原文**结尾无句尾标点（。！？.!?）时与下一段合并。
+/// 逗号等句内标点不阻止合并（参考 YouDub：逗号只影响显示换行，不是句尾）。
+/// 时间取并集、文本拼接、idx 重排为 1-based。
+fn merge_adjacent_segments(mut segs: Vec<TranslateSegment>) -> Vec<TranslateSegment> {
+    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    let mut out: Vec<TranslateSegment> = Vec::with_capacity(segs.len());
+    for seg in segs.drain(..) {
+        let can_merge = out.last().is_some_and(|prev| {
+            !prev
+                .text
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_some_and(|c| SENTENCE_END.contains(&c))
+                // 合并后时间不能倒挂/过长（防止跨场景误并）
+                && seg.start_ms >= prev.start_ms
+        });
+        if can_merge {
+            let prev = out.last_mut().expect("checked above");
+            // 原文通常是英文，拼接要加空格；译文按脚本判断：含 CJK 不加，否则加空格。
+            join_text(&mut prev.text, &seg.text, true);
+            if !seg.dst.is_empty() {
+                let cjk = seg.dst.chars().any(|c| c as u32 >= 0x4E00 && c as u32 <= 0x9FFF);
+                join_text(&mut prev.dst, &seg.dst, !cjk);
+            }
+            prev.end_ms = prev.end_ms.max(seg.end_ms);
+        } else {
+            out.push(seg);
+        }
+    }
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
+}
+
 /// 入口 (镜像 TS `stepTranslate`)。
 ///
 /// 双参：`sc` 提供工作流输入（意图面：`sc.ctx().input()`），`deps` 提供上游
@@ -377,6 +425,14 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             speaker: None,
         })
         .collect();
+
+    // 合并 ASR 留下的碎段：前段原文无句尾标点时与下一段并成一条，
+    // 时间取并集、文本拼接、idx 重排。全链路（split_audio/TTS/字幕）受益。
+    let segments = if args.merge_adjacent_segments {
+        merge_adjacent_segments(segments)
+    } else {
+        segments
+    };
 
     let result = TranslateResult {
         segments,
