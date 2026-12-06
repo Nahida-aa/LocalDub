@@ -386,32 +386,6 @@ fn strip_http_body(buf: &[u8]) -> anyhow::Result<Vec<u8>> {
     Ok(buf[offset..].to_vec())
 }
 
-/// 转码为 H.264 + AAC 的 mp4 (argv 与 TS `encodeToMp4` 一致)。
-pub fn encode_to_mp4(input: &str, output: &str) -> anyhow::Result<()> {
-    run_ffmpeg_progress(
-        &[
-            "-i",
-            input,
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0?",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "23",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            output,
-        ],
-        input,
-    )
-}
-
 /// 从视频抽取 wav (16bit/44.1k/双声道), 供下游 ASR/TTS (argv 与 TS 一致)。
 pub fn extract_audio(video: &str, audio: &str) -> anyhow::Result<()> {
     run_ffmpeg_progress(

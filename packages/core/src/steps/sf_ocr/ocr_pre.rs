@@ -117,15 +117,15 @@ pub async fn step_sf_ocr_pre(sc: impl StepCtxView) -> anyhow::Result<SfOcrPreOut
 mod tests {
     use super::*;
 
-    /// 入口步骤只读 sc 的 video_dir，夹具只需带 video_dir 的 WorkflowInput。
-    fn sc_at(dir: &str) -> crate::workflow::step_ctx::MyStepCtx {
+    /// 夹具：显式给出视频源路径（步骤从 WorkflowInput 内存事实取它）。
+    fn sc_at(dir: &str, video_path: &str) -> crate::workflow::step_ctx::MyStepCtx {
         let input: crate::input::Input = serde_json::from_value(serde_json::json!({
             "workflow": {"video_dir": dir}
         }))
         .unwrap();
         crate::workflow::step_ctx::MyStepCtx::new(
             "sf_ocr_pre",
-            crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000),
+            crate::input::workflow_input_for_test(input, video_path, "/test/audio.wav", time::FrameRate::FPS_30, 1000),
         )
     }
 
@@ -137,8 +137,8 @@ mod tests {
             .to_string();
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // `{dir}/video_source.mp4` 不存在（import 没跑过）
-        let res = step_sf_ocr_pre(sc_at(&dir)).await;
+        // 夹具视频路径不存在（import 没跑过）
+        let res = step_sf_ocr_pre(sc_at(&dir, "/test/video.mp4")).await;
         assert!(res.is_err());
         assert!(
             res.unwrap_err().to_string().contains("OCR input not found"),
@@ -161,7 +161,7 @@ mod tests {
             .to_string();
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let video = std::path::Path::new(&dir).join("video_source.mp4");
+        let video = std::path::Path::new(&dir).join("source.mp4");
         std::fs::write(&video, b"fake").unwrap();
 
         // 备份现场: subtitle-finder 是 dir_layout spec, 落点在 data/bin/subtitle-finder/。
@@ -186,7 +186,7 @@ mod tests {
         });
         std::fs::write(&stamp_path, serde_json::to_string_pretty(&stamp).unwrap()).unwrap();
 
-        let res = step_sf_ocr_pre(sc_at(&dir)).await;
+        let res = step_sf_ocr_pre(sc_at(&dir, video.to_str().unwrap())).await;
 
         // 清理假二进制, 恢复现场
         let _ = std::fs::remove_file(&bin_path);

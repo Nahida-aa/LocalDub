@@ -17,13 +17,13 @@ use tracing::{info, warn};
 use crate::input::Input;
 use crate::state::{write_input, write_state, VideoSource, Workflow, WorkflowState};
 use crate::workflow::import::util::{
-    auto_group_id_and_video_id, copy_file_to_path, download_remote_video, encode_to_mp4,
+    auto_group_id_and_video_id, copy_file_to_path, download_remote_video,
     extract_audio, probe_frame_rate, run_yt_dlp_download,
 };
 
 #[derive(Debug, Clone)]
 pub struct Downloaded {
-    pub downloaded_video_path: String,
+    /// 实际视频源（下载/复制产物本身，可能非 mp4 容器）。
     pub video_path: String,
     pub audio_path: String,
 }
@@ -127,7 +127,8 @@ pub fn download_video(
 ) -> anyhow::Result<Downloaded> {
     let video_dir = workfolder().join(group_id).join(video_id);
     let mut downloaded_video_path = video_dir.join(format!("{video_id}.mp4"));
-    let video_path = video_dir.join("video_source.mp4");
+    // 视频源就是下载/复制产物本身：下游全部按内容解码，不需要先转成 H.264 mp4。
+    // 文件名不再是契约（步骤从 WorkflowInput 内存事实取路径）。
     let audio_path = video_dir.join("audio_source.wav");
 
     match source {
@@ -144,13 +145,11 @@ pub fn download_video(
                         .context("移动远程下载产物失败")?;
                 }
             }
-            encode_to_mp4(
+            extract_audio(
                 downloaded_video_path.to_str().unwrap(),
-                video_path.to_str().unwrap(),
+                audio_path.to_str().unwrap(),
             )
-            .context("转码失败")?;
-            extract_audio(video_path.to_str().unwrap(), audio_path.to_str().unwrap())
-                .context("抽取音频失败")?;
+            .context("抽取音频失败")?;
         }
         VideoSource::Youtube | VideoSource::Bilibili => {
             let mut yt_args: Vec<String> = vec![
@@ -175,14 +174,12 @@ pub fn download_video(
             downloaded_video_path = find_workflow_video(&video_dir, video_id)
                 .ok_or_else(|| anyhow::anyhow!("yt-dlp 未产出 {video_id}.<ext>"))?;
 
-            // 转码成标准 mp4 (video_source.mp4), 与本地分支命名一致
-            encode_to_mp4(
+            // 不转码：yt-dlp 产物本身即视频源（可能是 AV1-in-mp4，4K 软编转码极慢且易失败）。
+            extract_audio(
                 downloaded_video_path.to_str().unwrap(),
-                video_path.to_str().unwrap(),
+                audio_path.to_str().unwrap(),
             )
-            .context("转码失败")?;
-            extract_audio(video_path.to_str().unwrap(), audio_path.to_str().unwrap())
-                .context("抽取音频失败")?;
+            .context("抽取音频失败")?;
 
             // 可选: 下载平台自带字幕 (官方/自动) 落盘到 download/ 供后续分析/消费。
             // best-effort: YouTube 现需 PO token, 无服务时失败仅告警, 不阻断主流程。
@@ -198,8 +195,7 @@ pub fn download_video(
     }
 
     Ok(Downloaded {
-        downloaded_video_path: downloaded_video_path.to_string_lossy().into(),
-        video_path: video_path.to_string_lossy().into(),
+        video_path: downloaded_video_path.to_string_lossy().into(),
         audio_path: audio_path.to_string_lossy().into(),
     })
 }
@@ -285,11 +281,12 @@ mod tests {
             ..Default::default()
         };
         let (st, imported) = import_video(&input).expect("import_video 失败");
+        // 不再转码成 video_source.mp4：视频源就是复制后的产物本身。
         assert!(st
             .video_source_path
             .as_ref()
             .unwrap()
-            .ends_with("video_source.mp4"));
+            .ends_with("smoke.mp4"));
         // 返回的 Input 已回填 video_dir（与 input.json 落盘内容一致）
         assert_eq!(
             imported

@@ -581,12 +581,11 @@ mod tests {
             other => panic!("use_separated 应产出 Separated, 实际 {other:?}"),
         }
 
-        // use_separated=false → 约定拼法 `{video_dir}/video_source.mp4`
+        // use_separated=false → 从 WorkflowInput 内存事实取路径（夹具值）
         match deps_of(json!({"use_separated": false})).audio_path {
-            AsrSourceAudioPath::Raw(p) => assert_eq!(
-                p.as_path(),
-                std::path::Path::new(&dir).join("video_source.mp4")
-            ),
+            AsrSourceAudioPath::Raw(p) => {
+                assert_eq!(p.as_path(), std::path::Path::new("/test/video.mp4"))
+            }
             other => panic!("useSeparated=false 应产出 Raw, 实际 {other:?}"),
         }
     }

@@ -1,7 +1,7 @@
 //! check 命令 (镜像 TS `packages/cli/src/feat/command/check.ts`)。
 //!
 //! 三种检查:
-//! - `video`: 确认 `<video_dir>/media/video_source.mp4` 存在 (输出紧凑 JSON)
+//! - `video`: 确认 view.json 落定的视频源路径存在 (输出紧凑 JSON)
 //! - `asr`: 诊断 ASR 结果 (asr_fix/asr_fix.json 优先, 回退 asr/asr.json), 输出 timeline + issues
 //! - `font`: 检测 CJK 字体可用性 (win32 用已知 CRT 列表, 否则 fc-list)
 //!
@@ -53,15 +53,19 @@ pub fn cmd_check(input: &Input, args: &CheckArgs) -> anyhow::Result<()> {
     }
 }
 
-/// video 检查: `<video_dir>/media/video_source.mp4` 存在性 + 大小。
+/// video 检查: view.json 落定的视频源路径存在性 + 大小。
 fn check_video(args: &CheckArgs) -> anyhow::Result<()> {
     let video_dir = args
         .video_dir
         .as_deref()
         .ok_or_else(|| fail("check video requires video_dir"))?;
-    let video_path = Path::new(video_dir).join("media").join("video_source.mp4");
+    let state = crate::state::read_state(video_dir).map_err(|e| fail(&e))?;
+    let path = state
+        .video_source_path
+        .ok_or_else(|| fail("view.json 缺少 video_source_path"))?;
+    let video_path = Path::new(&path);
     if !video_path.exists() {
-        return Err(fail("video_source.mp4 not found"));
+        return Err(fail(&format!("video source not found: {path}")));
     }
     let size = std::fs::metadata(&video_path)
         .map_err(|e| fail(&e.to_string()))?
