@@ -126,7 +126,9 @@ pub fn download_video(
     download_subtitles: bool,
 ) -> anyhow::Result<Downloaded> {
     let video_dir = workfolder().join(group_id).join(video_id);
-    let mut downloaded_video_path = video_dir.join(format!("{video_id}.mp4"));
+    // 输出模板固定 `{video_id}.%(ext)s` + `--merge-output-format mp4`，
+    // 最终产物路径就是 `{video_dir}/{video_id}.mp4`，不需要扫描目录猜。
+    let downloaded_video_path = video_dir.join(format!("{video_id}.mp4"));
     // 视频源就是下载/复制产物本身：下游全部按内容解码，不需要先转成 H.264 mp4。
     // 文件名不再是契约（步骤从 WorkflowInput 内存事实取路径）。
     let audio_path = video_dir.join("audio_source.wav");
@@ -169,11 +171,6 @@ pub fn download_video(
             crate::workflow::import::util::run_yt_dlp_download(&yt_args)
                 .context("yt-dlp 下载失败")?;
 
-            // 定位实际产物: yt-dlp 输出 `{video_id}.%(ext)s`, 产物即 `{video_id}.<ext>` (mp4/webm 等)。
-            // 不重命名, 直接用实际文件 (ext 由 yt-dlp 决定, 程序可判断)。
-            downloaded_video_path = find_workflow_video(&video_dir, video_id)
-                .ok_or_else(|| anyhow::anyhow!("yt-dlp 未产出 {video_id}.<ext>"))?;
-
             // 不转码：yt-dlp 产物本身即视频源（可能是 AV1-in-mp4，4K 软编转码极慢且易失败）。
             extract_audio(
                 downloaded_video_path.to_str().unwrap(),
@@ -202,16 +199,6 @@ pub fn download_video(
 
 fn workfolder() -> PathBuf {
     config_rs::path::paths::workfolder()
-}
-
-/// 在 video_dir 里找 `{video_id}.<ext>` 的实际下载产物 (yt-dlp 输出 `{video_id}.%(ext)s`)。
-fn find_workflow_video(video_dir: &std::path::Path, video_id: &str) -> Option<PathBuf> {
-    let prefix = format!("{video_id}.");
-    std::fs::read_dir(video_dir).ok()?.find_map(|e| {
-        let p = e.ok()?.path();
-        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        (name.starts_with(&prefix) && p.is_file()).then_some(p)
-    })
 }
 
 /// 下载平台自带字幕 (YouTube/Bilibili 的官方 + 自动字幕) 落盘到 `video_dir/download/`。
