@@ -46,6 +46,7 @@ pub fn env_list() -> Vec<&'static str> {
 /// 这是启发式推断 (非精确依赖图), 目标是给出「跟当前配置相关」的检查项, 避免每次扫全量。
 pub fn infer_targets(input: &Input) -> (Vec<EnvKey>, HashMap<EnvKey, String>) {
     use crate::steps::asr::args::{AsrDevice, AsrRuntime};
+    use crate::steps::sf_ocr::args::OcrDevice;
     use crate::steps::separate::args::Device as SepDevice;
     use crate::steps::tts::args::{TtsDevice, TtsRuntime};
     use crate::workflow::args::SubtitleSource;
@@ -90,6 +91,9 @@ pub fn infer_targets(input: &Input) -> (Vec<EnvKey>, HashMap<EnvKey, String>) {
         add(EnvKey::SubtitleFinderBin, &mut set);
         add(EnvKey::SubtitleOcrBin, &mut set);
         add(EnvKey::SubtitleOcrPostBin, &mut set);
+        if input.steps.sf_ocr.device == OcrDevice::Directml {
+            add(EnvKey::SubtitleOcrDirectmlBin, &mut set);
+        }
     }
     // asr_ocr 阶段依赖 subtitle_ocr_bin
     if subtitle_source != SubtitleSource::Asr {

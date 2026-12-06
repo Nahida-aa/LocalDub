@@ -6,7 +6,7 @@
 
 use crate::cmd::env::input::EnvKey;
 use crate::cmd::env::ensure_bin;
-use crate::steps::sf_ocr::args::{SfOcrDeps, SfOcrOutput};
+use crate::steps::sf_ocr::args::{OcrDevice, SfOcrDeps, SfOcrOutput};
 use crate::steps::utils::paths::sf_ocr;
 use crate::steps::utils::{now_iso, set_step_anyhow, StepPatch, StepStatus};
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
@@ -40,9 +40,15 @@ pub async fn step_sf_ocr(sc: impl StepCtxView, deps: SfOcrDeps) -> anyhow::Resul
         ));
     }
 
-    let bin = ensure_bin(EnvKey::SubtitleOcrBin).await.map_err(|e| {
+    // device=directml 时切到专用 GPU 二进制（Linux 无该资产，会明确报未发布）。
+    let (key, key_name) = if args.device == OcrDevice::Directml {
+        (EnvKey::SubtitleOcrDirectmlBin, "subtitle_ocr_directml_bin")
+    } else {
+        (EnvKey::SubtitleOcrBin, "subtitle_ocr_bin")
+    };
+    let bin = ensure_bin(key).await.map_err(|e| {
         anyhow::anyhow!(
-            "{e}\n若下载失败, 请手动执行: cargo run -p cli -- env --action ensure --targets subtitle_ocr_bin"
+            "{e}\n若下载失败, 请手动执行: cargo run -p cli -- env --action ensure --targets {key_name}"
         )
     })?;
 

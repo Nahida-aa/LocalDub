@@ -938,6 +938,24 @@ const SUBTITLE_OCR: ReleaseBinSpec = ReleaseBinSpec {
     dir_layout: true,
 };
 
+/// DirectML（Windows GPU）专用 OCR 二进制。主 bin `subtitle-ocr` 是 CPU 后端；
+/// device=directml 时步骤改调这个 bin。Linux 无资产（DirectML 是 Windows-only）。
+/// sha256 由 vision-lab release `subtitle-ocr-v0.1.1` 的
+/// `subtitle_ocr_directml-x86_64-pc-windows-msvc.zip` 实测得出。
+const SUBTITLE_OCR_DIRECTML: ReleaseBinSpec = ReleaseBinSpec {
+    key: "subtitle_ocr_directml_bin",
+    bin: "subtitle-ocr-directml",
+    repo: "Nahida-aa/vision-lab",
+    tag: "subtitle-ocr-v0.1.1",
+    zip: true,
+    linux_asset: "subtitle_ocr_directml-x86_64-unknown-linux-gnu.zip",
+    linux_sha256: "", // Windows-only：Linux 上明确报未发布
+    windows_asset: Some("subtitle_ocr_directml-x86_64-pc-windows-msvc.zip"),
+    windows_sha256: Some("9caae6a9c133d1bc023f9eeb6960b394cf0104b2b172d452bb0f1a0c9b10b483"),
+    stamp: ".subtitle_ocr_directml.version.json",
+    dir_layout: true,
+};
+
 const SUBTITLE_OCR_POST: ReleaseBinSpec = ReleaseBinSpec {
     key: "subtitle_ocr_post_bin",
     bin: "subtitle-ocr-post",
@@ -1775,6 +1793,9 @@ pub async fn check_subtitle_finder_bin() -> CheckResult {
 pub async fn check_subtitle_ocr_bin() -> CheckResult {
     check_release_bin(&SUBTITLE_OCR).await
 }
+pub async fn check_subtitle_ocr_directml_bin() -> CheckResult {
+    check_release_bin(&SUBTITLE_OCR_DIRECTML).await
+}
 pub async fn check_subtitle_ocr_post_bin() -> CheckResult {
     check_release_bin(&SUBTITLE_OCR_POST).await
 }
@@ -1784,6 +1805,9 @@ pub fn subtitle_finder_bin_path() -> PathBuf {
 }
 pub fn subtitle_ocr_bin_path() -> PathBuf {
     release_bin_path(&SUBTITLE_OCR)
+}
+pub fn subtitle_ocr_directml_bin_path() -> PathBuf {
+    release_bin_path(&SUBTITLE_OCR_DIRECTML)
 }
 pub fn subtitle_ocr_post_bin_path() -> PathBuf {
     release_bin_path(&SUBTITLE_OCR_POST)
@@ -1894,6 +1918,7 @@ impl EnvKey {
             Self::DemucsTchCudaBin => check_demucs_tch_cuda_bin().await,
             Self::SubtitleFinderBin => check_subtitle_finder_bin().await,
             Self::SubtitleOcrBin => check_subtitle_ocr_bin().await,
+            Self::SubtitleOcrDirectmlBin => check_subtitle_ocr_directml_bin().await,
             Self::SubtitleOcrPostBin => check_subtitle_ocr_post_bin().await,
             Self::Cmake => check_cmake(),
             Self::YtDlp => check_ytdlp(),
@@ -1911,6 +1936,7 @@ impl EnvKey {
             Self::YtDlp => ensure_ytdlp().await,
             Self::SubtitleFinderBin => ensure_release_bin(&SUBTITLE_FINDER).await,
             Self::SubtitleOcrBin => ensure_release_bin(&SUBTITLE_OCR).await,
+            Self::SubtitleOcrDirectmlBin => ensure_release_bin(&SUBTITLE_OCR_DIRECTML).await,
             Self::SubtitleOcrPostBin => ensure_release_bin(&SUBTITLE_OCR_POST).await,
             Self::DemucsBurnTchBin => ensure_release_bin(&DEMUCS_BURN_TCH).await,
             Self::DemucsBurnWgpuBin => ensure_release_bin(&DEMUCS_BURN_WGPU).await,
@@ -1931,6 +1957,7 @@ impl EnvKey {
                 | Self::YtDlp
                 | Self::SubtitleFinderBin
                 | Self::SubtitleOcrBin
+                | Self::SubtitleOcrDirectmlBin
                 | Self::SubtitleOcrPostBin
                 | Self::DemucsBurnTchBin
                 | Self::DemucsBurnWgpuBin
@@ -1946,6 +1973,7 @@ impl EnvKey {
         Some(match self {
             Self::SubtitleFinderBin => subtitle_finder_bin_path(),
             Self::SubtitleOcrBin => subtitle_ocr_bin_path(),
+            Self::SubtitleOcrDirectmlBin => subtitle_ocr_directml_bin_path(),
             Self::SubtitleOcrPostBin => subtitle_ocr_post_bin_path(),
             Self::DemucsBurnTchBin => demucs_burn_tch_bin_path(),
             Self::DemucsBurnWgpuBin => demucs_burn_wgpu_bin_path(),

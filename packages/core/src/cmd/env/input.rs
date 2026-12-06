@@ -46,6 +46,7 @@ pub enum EnvKey {
     DemucsTchCudaBin,
     SubtitleFinderBin,
     SubtitleOcrBin,
+    SubtitleOcrDirectmlBin,
     SubtitleOcrPostBin,
     Cmake,
     #[strum(serialize = "yt_dlp")]
@@ -204,6 +205,12 @@ impl EnvKey {
             Self::SubtitleOcrBin => EnvEntry {
                 zh: "字幕 OCR 二进制 (data/bin/subtitle-ocr, 从 vision-lab GitHub Release 下载)",
                 en: "subtitle-ocr binary (data/bin/subtitle-ocr, downloaded from vision-lab GitHub Release)",
+                required: false,
+                category: "optional",
+            },
+            Self::SubtitleOcrDirectmlBin => EnvEntry {
+                zh: "字幕 OCR DirectML 二进制 (Windows, device=directml 时使用; Linux 无资产)",
+                en: "subtitle-ocr DirectML binary (Windows, used when device=directml; no Linux asset)",
                 required: false,
                 category: "optional",
             },
