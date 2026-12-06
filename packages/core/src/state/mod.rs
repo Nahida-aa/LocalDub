@@ -115,6 +115,9 @@ pub struct WorkflowState {
     pub frame_rate: FrameRate,
     pub video_source_path: Option<String>,
     pub audio_source_path: Option<String>,
+    /// import 探测的总时长（毫秒），供构造 WorkflowInput 时一次读入内存。
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
 }
 
 /// `<step>/state.json`：单个步骤的**执行状态**（该步骤唯一写入方）。
@@ -218,6 +221,9 @@ pub fn state_from_value(json: serde_json::Value) -> Result<WorkflowState, String
             .get("audio_source_path")
             .and_then(|v| v.as_str())
             .map(String::from),
+        duration_ms: json
+            .get("duration_ms")
+            .and_then(|v| v.as_u64()),
     })
 }
 
@@ -234,7 +240,7 @@ pub fn write_state(video_dir: &str, state: &WorkflowState) -> Result<(), String>
 // input.json
 // ---------------------------------------------------------------------------
 
-/// 读 `input.json`（本次运行的输入配置）。
+/// 读 `input.json`（用户配置，存于任务目录）。
 ///
 /// 任务目录由 import 创建并写出 `input.json`；缺失即为非法任务目录，直接报错。
 pub fn read_input(video_dir: &str) -> Result<Input, String> {

@@ -42,7 +42,24 @@ pub async fn import_and_start_workflow(input: &Input) -> anyhow::Result<String> 
         crate::workflow::import::download::import_video(input).context("import_video 失败")?;
     println!("[cli] 导入完成, video_dir = {}", st.workflow.video_dir);
 
-    let wfi = WorkflowInput::try_from(input.clone()).map_err(anyhow::Error::msg)?;
+    // import 刚探测到的事实直接构造，不再回读 view.json（只读一次进内存）。
+    let video_source_path = st.video_source_path.clone().ok_or_else(|| {
+        anyhow::anyhow!("import 未落定 video_source_path（view.json 缺失事实字段）")
+    })?;
+    let audio_source_path = st.audio_source_path.clone().ok_or_else(|| {
+        anyhow::anyhow!("import 未落定 audio_source_path（view.json 缺失事实字段）")
+    })?;
+    let duration_ms = st.duration_ms.unwrap_or_else(|| {
+        crate::steps::utils::probe_duration_ms(&video_source_path)
+    });
+    let wfi = WorkflowInput::new(
+        input,
+        video_source_path,
+        audio_source_path,
+        st.frame_rate,
+        duration_ms,
+    )
+    .map_err(anyhow::Error::msg)?;
     run_from_imported(wfi, &st.workflow.video_dir).await?;
 
     println!("[cli] 完成: {}", st.workflow.video_dir);
@@ -73,7 +90,7 @@ pub async fn start_workflow(input: &Input) -> anyhow::Result<String> {
     // 调用方（input.jsonc）的视频目录可能是相对路径，直接用会让 concat 类步骤
     // 把相对路径写进 ffmpeg 列表、被相对列表文件目录二次拼接（双份路径）。
     let settled = crate::state::read_input(&video_dir).map_err(anyhow::Error::msg)?;
-    let wfi = WorkflowInput::try_from(settled.clone()).map_err(anyhow::Error::msg)?;
+    let wfi = WorkflowInput::from_input(settled).map_err(anyhow::Error::msg)?;
     run_from_imported(wfi, &video_dir).await?;
 
     println!("[cli] 完成: {video_dir}");

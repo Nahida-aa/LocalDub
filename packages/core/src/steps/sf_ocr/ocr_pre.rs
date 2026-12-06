@@ -26,7 +26,7 @@ pub struct SfOcrPreOutput {
 /// 入口 (镜像 TS `stepSfOcrPre`)。
 ///
 /// **入口步骤**：只依赖 import 产出的原视频（无上游步骤产物）与工作流输入，
-/// 故无 `deps` 参数——与 `separate` 同款。视频路径按约定从 `video_dir` 拼出。
+/// 故无 `deps` 参数——与 `separate` 同款。视频路径从 WorkflowInput 的内存事实取。
 pub async fn step_sf_ocr_pre(sc: impl StepCtxView) -> anyhow::Result<SfOcrPreOutput> {
     let video_dir = sc.ctx().input().video_dir().to_string();
     tracing::info!(target: "sf_ocr_pre", "start");
@@ -41,7 +41,7 @@ pub async fn step_sf_ocr_pre(sc: impl StepCtxView) -> anyhow::Result<SfOcrPreOut
         },
     )?;
 
-    let video_source = VideoSourcePath::from_video_dir(&video_dir);
+    let video_source = VideoSourcePath::from_workflow_input(sc.ctx().input());
     let video_path = video_source.as_path();
     if !video_path.exists() {
         return Err(anyhow::anyhow!(
@@ -125,7 +125,7 @@ mod tests {
         .unwrap();
         crate::workflow::step_ctx::MyStepCtx::new(
             "sf_ocr_pre",
-            crate::input::WorkflowInput::try_from(input).unwrap(),
+            crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000),
         )
     }
 

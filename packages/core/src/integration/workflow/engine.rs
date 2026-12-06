@@ -231,7 +231,7 @@ mod tests {
             r#"{{"workflow":{{"output_mode":"{mode}","subtitle_source":"{source}","video_dir":"/tmp/x"}},"steps":{{}}}}"#
         );
         let input: crate::input::Input = serde_json::from_str(&raw).unwrap();
-        WorkflowInput::try_from(input).unwrap()
+        crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000)
     }
 
     #[test]

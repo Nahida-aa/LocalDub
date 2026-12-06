@@ -508,7 +508,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let input = input_at(json!({"workflow": {"video_dir": dir}}));
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let deps = TtsDeps::from_input(&wfi);
         let res = step_tts(crate::workflow::step_ctx::MyStepCtx::new("tts", wfi), deps).await;
         assert!(res.is_err());

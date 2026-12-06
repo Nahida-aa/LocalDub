@@ -24,15 +24,15 @@ use crate::workflow::step_ctx::{CtxView, StepCtxView};
 ///
 /// 意图面经 `sc.ctx().input()` 取（video_dir / video_id / output_mode /
 /// no_translate / subtitle_source / args），事实面由装配层算好注入
-/// [`MixVideoDeps`]（target_lang / branch）。原视频路径由 video_dir 约定拼出。
+/// [`MixVideoDeps`]（target_lang / branch）。原视频路径从 WorkflowInput 内存事实取。
 pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow::Result<()> {
     let input = sc.ctx().input();
     let video_dir = input.video_dir().to_string();
     let video_id = crate::steps::utils::video_id(&video_dir).unwrap_or_default();
     let cfg = &input.steps.mix_video;
 
-    // 原视频路径由 video_dir 约定拼出（import 产出，不单独进 deps）
-    let video_source_path = VideoSourcePath::from_video_dir(&video_dir);
+    // 原视频路径从 WorkflowInput 的内存事实取（import 落定，不单独进 deps）
+    let video_source_path = VideoSourcePath::from_workflow_input(input);
     let video_file_path = video_source_path.as_path().to_string_lossy().into_owned();
     let mix_video = std::path::Path::new(&video_dir).join("mix_video");
     ensure_dir(&mix_video)?;

@@ -244,7 +244,7 @@ mod tests {
             }),
         );
 
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let deps = SeparateAfterDeps::from_input(&wfi);
         let res = step_separate_after(
             crate::workflow::step_ctx::MyStepCtx::new("separate_after", wfi),

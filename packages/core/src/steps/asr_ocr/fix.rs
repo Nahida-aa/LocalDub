@@ -90,7 +90,7 @@ struct AsrOcrFusedBody {
 
 /// Step 1 (optional): Resample - extract additional frames at isolated high-confidence frames.
 async fn maybe_resample(
-    video_dir: &str,
+    video_path: &str,
     ocr_frames: &OcrFramesResult,
     out_dir: &Path,
     args: &AsrOcrFixArgs,
@@ -144,7 +144,6 @@ async fn maybe_resample(
     new_ts.sort_unstable();
 
     // Extract frames to resampled_frames/
-    let video_path = crate::steps::utils::video_source_path(video_dir);
     let resample_dir = out_dir.join("resampled_frames");
     fs::create_dir_all(&resample_dir)?;
 
@@ -155,7 +154,7 @@ async fn maybe_resample(
             "-ss".into(),
             format!("{:.3}", *ms as f64 / 1000.0),
             "-i".into(),
-            video_path.clone(),
+            video_path.to_string(),
             "-frames:v".into(),
             "1".into(),
             "-qscale:v".into(),
@@ -266,7 +265,8 @@ pub async fn step_asr_ocr_fix(
     let asr_segs = asr_split_data.result.segments.clone();
 
     // Step 1: Optional resample
-    let (ocr_frames, did_resample) = maybe_resample(&video_dir, &ocr_frames_data, &out_dir, &args).await?;
+    let (ocr_frames, did_resample) =
+        maybe_resample(&input.video_source_path, &ocr_frames_data, &out_dir, &args).await?;
     let frames = &ocr_frames.frames;
 
     // --- Pipeline: adjust-box → filter-box → merge → adjust-segment → filter-segment ---
@@ -299,7 +299,7 @@ pub async fn step_asr_ocr_fix(
     // (sf_ocr_fix 走 CLI 二进制, 由 post 自己读; 这里是 in-process 调库函数, 必须自己给。)
     let video_height = match ocr_frames.meta.video_height {
         Some(h) => h,
-        None => probe_video_resolution(&crate::steps::utils::video_source_path(&video_dir)).1,
+        None => probe_video_resolution(&input.video_source_path).1,
     };
     let y_stats2 = compute_box_y_stats(&filtered.frames);
     let seg_args = OcrSegmentAdjustArgs {

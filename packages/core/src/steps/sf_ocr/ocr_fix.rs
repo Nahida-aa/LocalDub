@@ -222,7 +222,7 @@ mod tests {
             "workflow": {"video_dir": dir}
         }))
         .unwrap();
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let deps = SfOcrFixDeps::from_input(&wfi);
         let res = step_sf_ocr_fix(
             crate::workflow::step_ctx::MyStepCtx::new("sf_ocr_fix", wfi),

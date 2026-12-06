@@ -432,13 +432,6 @@ pub fn asr_fix_dir(video_dir: &str) -> PathBuf {
     Path::new(video_dir).join("asr_fix")
 }
 
-/// 原视频 `video_source.mp4` 的**约定路径**（[`VideoSourcePath`] 的唯一拼法）。
-///
-/// 不再读 state.json 里那份「可能与实际落点漂移」的副本——拼法只有一个来源。
-pub fn video_source_path(video_dir: &str) -> String {
-    crate::steps::utils::paths::VideoSourcePath::from_video_dir(video_dir).to_string()
-}
-
 /// 确保目录存在 (镜像 TS `ensureDir`)。
 pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
     fs::create_dir_all(path).map_err(|e| anyhow::anyhow!("创建目录 {} 失败: {}", path.display(), e))

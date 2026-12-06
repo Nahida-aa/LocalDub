@@ -228,7 +228,7 @@ fn run_demucs(
 
 /// 入口 (镜像 TS `stepSeparate`)。
 ///
-/// **入口步骤**：只依赖 import 事实（`audio_source.wav` 约定路径）+ 工作流输入
+/// **入口步骤**：只依赖 import 事实（音频完整路径在 WorkflowInput 中）+ 工作流输入
 /// （本次参数 / output_mode），无上游步骤产物——故无 `deps` 参数。
 /// `sc` 是引擎 `StepCtx` 的过渡镜像（消费方端口，见 `workflow/step_ctx.rs`）：
 /// 工作流输入经 `sc.ctx().input()`（`ctx` 限定符标记出处——工作流级事实，非
@@ -267,7 +267,7 @@ pub async fn step_separate(sc: impl StepCtxView) -> anyhow::Result<()> {
         },
     )?;
 
-    let audio_path = AudioSourcePath::from_video_dir(&video_dir)
+    let audio_path = AudioSourcePath::from_workflow_input(sc.ctx().input())
         .as_path()
         .to_string_lossy()
         .into_owned();
@@ -472,7 +472,7 @@ mod tests {
         );
         let res = step_separate(MyStepCtx::new(
             "separate",
-            crate::input::WorkflowInput::try_from(input).unwrap(),
+            crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000),
         )).await;
         assert!(res.is_ok(), "subtitle skip 不应失败: {:?}", res.err());
         let st = crate::state::read_step_state(&dir, "separate").unwrap();

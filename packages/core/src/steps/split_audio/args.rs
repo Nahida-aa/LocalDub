@@ -133,9 +133,29 @@ impl SplitAudioDeps {
         let video_dir = input.video_dir();
         let args = &input.steps.split_audio;
         Ok(Self {
-            audio_path: Self::audio_source(video_dir, args),
+            audio_path: Self::audio_source_from_input(input),
             translate_path: translate::LangPath::from_video_dir(video_dir)?,
         })
+    }
+
+    /// 与 [`Self::audio_source`] 同款优先级，但原始音频路径来自 WorkflowInput 的
+    /// 内存事实（import 落定），不按 video_dir 拼名。
+    pub fn audio_source_from_input(input: &crate::input::WorkflowInput) -> SplitAudioSourcePath {
+        let args = &input.steps.split_audio;
+        let video_dir = input.video_dir();
+        match &args.vocals_file_path {
+            Some(p) => SplitAudioSourcePath::Custom(PathBuf::from(p)),
+            None => {
+                let vocals = separate::Target3VocalsPath::new(video_dir);
+                if vocals.exists() {
+                    SplitAudioSourcePath::Vocals(vocals)
+                } else {
+                    SplitAudioSourcePath::SourceAudio(
+                        crate::steps::utils::paths::AudioSourcePath::from_workflow_input(input),
+                    )
+                }
+            }
+        }
     }
 
     /// 只解析**切块音频源**（优先级见 [`SplitAudioSourcePath`]）。
@@ -143,6 +163,7 @@ impl SplitAudioDeps {
     /// 拆出来是给「只要音频源、不要 translate 路径」的消费者用——它不必为了
     /// 拿 audio 而顺带构造一个用不到的 `LangPath`（后者会在 translate 没跑过时
     /// 报错，把与该消费者无关的失败条件引进来）。
+    #[cfg(test)]
     pub fn audio_source(video_dir: &str, args: &SplitAudioArgs) -> SplitAudioSourcePath {
         match &args.vocals_file_path {
             Some(p) => SplitAudioSourcePath::Custom(PathBuf::from(p)),
@@ -287,7 +308,7 @@ mod tests {
             "workflow": {"video_dir": dir}
         }))
         .unwrap();
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let err = SplitAudioDeps::from_input(&wfi).expect_err("translate 没跑过应报错");
         assert!(
             err.to_string().contains("translate"),

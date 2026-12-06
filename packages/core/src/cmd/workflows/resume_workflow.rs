@@ -63,7 +63,7 @@ pub async fn resume_workflow(input: &Input) -> anyhow::Result<()> {
     // 引擎 resume：读回落定的绝对 video_dir，构造 run input，
     // 用新 run_id + DagPlan(source_run_id) 从源 run 复用未失效步骤。
     let settled = crate::state::read_input(&video_dir).map_err(anyhow::Error::msg)?;
-    let wfi = crate::input::WorkflowInput::try_from(settled).map_err(anyhow::Error::msg)?;
+    let wfi = crate::input::WorkflowInput::from_input(settled).map_err(anyhow::Error::msg)?;
     println!("[cli] 引擎 resume (新 run + DagPlan, 真源事件日志)");
     // 引擎如实返回 RunStatus；按 TanStack kind 语义，paused 与 finished 都非 error，
     // errored / aborted 才报错。

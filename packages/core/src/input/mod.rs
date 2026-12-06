@@ -261,6 +261,14 @@ pub struct WorkflowInput {
     pub steps: steps::Steps,
     /// 命名 LLM provider 表（步骤按名字引用）
     pub llm_providers: HashMap<String, LlmProvider>,
+    /// import 落定的原视频完整路径——构造时从 Input 读一次进内存，步骤不再拼文件名。
+    pub video_source_path: String,
+    /// import 落定的原始音频完整路径（同上）。
+    pub audio_source_path: String,
+    /// import 探测的帧率（同上）。
+    pub frame_rate: time::FrameRate,
+    /// import 探测的总时长（毫秒，同上）。
+    pub duration_ms: u64,
 }
 
 impl WorkflowInput {
@@ -280,10 +288,43 @@ impl WorkflowInput {
     }
 }
 
-impl TryFrom<Input> for WorkflowInput {
-    type Error = String;
+impl WorkflowInput {
+    /// 从用户输入构造运行时输入：事实从 view.json 读一次（路径/帧率），
+    /// 时长用 ffprobe 探测。input.json 仍是纯用户配置，不持久化事实。
+    pub fn from_input(input: Input) -> Result<Self, String> {
+        let video_dir = input
+            .workflow
+            .as_ref()
+            .and_then(|w| w.video_dir.as_deref())
+            .ok_or_else(|| "workflow.video_dir 缺失".to_string())?;
+        let state = crate::state::read_state(video_dir)?;
+        let need = |name: &str| {
+            format!("view.json 缺少 {name}（旧任务请重新 import 以写入事实字段）")
+        };
+        let video_source_path = state.video_source_path.ok_or_else(|| need("video_source_path"))?;
+        let audio_source_path = state.audio_source_path.ok_or_else(|| need("audio_source_path"))?;
+        // view.json 不存时长；从原视频探测一次，和 import 时的探测口径一致。
+        let duration_ms = crate::steps::utils::probe_duration_ms(&video_source_path);
+        Self::new(
+            input,
+            video_source_path,
+            audio_source_path,
+            state.frame_rate,
+            duration_ms,
+        )
+    }
 
-    fn try_from(input: Input) -> Result<Self, Self::Error> {
+    /// 用户输入 + import 探测的运行事实 → WorkflowInput。
+    ///
+    /// 用户配置（Input）不带事实字段；事实由 import 探测后一次性传入，
+    /// 构造出的 WorkflowInput 序列化到任务目录 input.json，start/resume 直接读回。
+    pub fn new(
+        input: Input,
+        video_source_path: String,
+        audio_source_path: String,
+        frame_rate: time::FrameRate,
+        duration_ms: u64,
+    ) -> Result<Self, String> {
         let workflow = input
             .workflow
             .ok_or_else(|| "workflow 缺失（import_video 未产出 run input）".to_string())?;
@@ -294,8 +335,37 @@ impl TryFrom<Input> for WorkflowInput {
             workflow,
             steps: input.steps,
             llm_providers: input.llm_providers,
+            video_source_path,
+            audio_source_path,
+            frame_rate,
+            duration_ms,
         })
     }
+}
+
+/// 测试夹具：临时 Input 没有真实任务目录，显式提供事实构造 WorkflowInput。
+#[cfg(test)]
+pub(crate) fn workflow_input_for_test(
+    input: Input,
+    video_source_path: &str,
+    audio_source_path: &str,
+    frame_rate: time::FrameRate,
+    duration_ms: u64,
+) -> WorkflowInput {
+    let mut input = input;
+    let mut workflow = input.workflow.take().unwrap_or_default();
+    workflow.video_dir = workflow
+        .video_dir
+        .or_else(|| Some("/test/video".to_string()));
+    input.workflow = Some(workflow);
+    WorkflowInput::new(
+        input,
+        video_source_path.to_string(),
+        audio_source_path.to_string(),
+        frame_rate,
+        duration_ms,
+    )
+    .expect("测试夹具的 Input 已补足 video_dir")
 }
 
 #[cfg(test)]

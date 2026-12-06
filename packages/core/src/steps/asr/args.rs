@@ -189,7 +189,7 @@ impl AsrDeps {
                 }
             }
         } else {
-            AsrSourceAudioPath::Raw(VideoSourcePath::from_video_dir(video_dir))
+            AsrSourceAudioPath::Raw(VideoSourcePath::from_workflow_input(input))
         };
         Self { audio_path }
     }

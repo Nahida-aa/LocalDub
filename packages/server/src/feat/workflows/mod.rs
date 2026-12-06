@@ -215,7 +215,7 @@ pub async fn start_workflow(url: String) -> Result<String, String> {
     let span = tracing::info_span!("workflow", video_dir = video_dir.as_str());
     tokio::spawn(async move {
         match ld_core::state::read_input(&video_dir) {
-            Ok(input) => match ld_core::input::WorkflowInput::try_from(input) {
+            Ok(input) => match ld_core::input::WorkflowInput::from_input(input) {
                 Ok(wfi) => {
                     if let Err(e) =
                         ld_core::integration::workflow::engine::run_engine(&wfi).await

@@ -508,7 +508,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let input = at(&dir, Some("zh"), json!({}));
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let deps = args::TranslateDeps::from_input(&wfi).unwrap();
         let res = step_translate(MyStepCtx::new("translate", wfi), deps).await;
         let err = res.expect_err("缺 srt.json 必须报错");
@@ -569,7 +569,7 @@ mod tests {
             .unwrap();
 
             let input = at(&dir, None, json!({"workflow": {"subtitle_source": source}}));
-            let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+            let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
             let deps = args::TranslateDeps::from_input(&wfi)
                 .unwrap_or_else(|e| panic!("{source} 应读到 {expected}: {e}"));
             // 只落了当前 source 的 srt.json——deps 读成功即证明它选对了产出方路径。

@@ -547,7 +547,7 @@ mod tests {
     async fn step_asr_missing_input_errors() {
         // use_separated=false 且 video_source 不存在 → 报错 (不静默跳过)
         let (_dir, input) = test_input(json!({"steps": {"asr": {"use_separated": false}}}));
-        let wfi = crate::input::WorkflowInput::try_from(input).unwrap();
+        let wfi = crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000);
         let deps = AsrDeps::from_input(&wfi);
         let r = step_asr(crate::workflow::step_ctx::MyStepCtx::new("asr", wfi), deps).await;
         assert!(r.is_err(), "video source 缺失应报错");
@@ -566,7 +566,7 @@ mod tests {
                 "steps": {"asr": steps}
             }))
             .unwrap();
-            AsrDeps::from_input(&crate::input::WorkflowInput::try_from(input).unwrap())
+            AsrDeps::from_input(&crate::input::workflow_input_for_test(input, "/test/video.mp4", "/test/audio.wav", time::FrameRate::FPS_30, 1000))
         };
 
         match deps_of(json!({"use_separated": true, "vocal_audio_path": "/custom/vocals.wav"})).audio_path {

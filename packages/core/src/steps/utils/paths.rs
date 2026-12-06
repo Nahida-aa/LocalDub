@@ -20,19 +20,26 @@
 
 use derive_more::{AsRef, Deref, DerefMut, Display, From, Into};
 use std::path::{Path, PathBuf};
-/// 原视频 `video_source.mp4`（任务级输入，由 import 产出）。
+/// 原视频（任务级事实，由 import 产出）。
 ///
-/// 落点是**约定拼法**：import 固定写到 `{video_dir}/video_source.mp4`
-/// （见 `import/download.rs`），消费者按同一规则拼回来，不再依赖 ctx 里的
-/// 冗余副本——此前 import 会把同一路径再写进 state.json 一份由 `from_state`（已删）
-/// 读，那份副本可能与实际落点漂移，且与本 newtype 单源拼法的初衷冲突。
+/// 唯一来源是 [`WorkflowInput::video_source_path`]——import 回填到 input.json，
+/// 构造 WorkflowInput 时读一次进内存；步骤通过 `from_workflow_input` 取，不再按
+/// video_dir 拼固定文件名。文件名不再是契约，import 可以产出任意路径/容器。
+///
+/// 历史：2026-09-30 的 37b8a936 曾改为按 video_dir 拼名（反对 state.json 里的
+/// 冗余副本漂移）。2026-12 用户明确推翻：事实应由 Input 承载、类型保证非空。
 #[derive(Debug, Clone, PartialEq, Eq, Display, AsRef)]
 #[display("{}", _0.display())]
 #[as_ref(forward)]
 pub struct VideoSourcePath(PathBuf);
 
 impl VideoSourcePath {
-    /// 按约定拼：`{video_dir}/video_source.mp4`（import 的落点）。
+    /// 从内存事实构造（步骤应走这里）。
+    pub fn from_workflow_input(wfi: &crate::input::WorkflowInput) -> Self {
+        Self(PathBuf::from(&wfi.video_source_path))
+    }
+
+    /// 按约定拼：`{video_dir}/video_source.mp4`——仅供测试夹具 / 非 workflow 场景。
     pub fn from_video_dir(video_dir: impl AsRef<Path>) -> Self {
         Self(video_dir.as_ref().join("video_source.mp4"))
     }
@@ -42,17 +49,21 @@ impl VideoSourcePath {
     }
 }
 
-/// 原始音频 `audio_source.wav`（任务级输入，由 import 产出）。
+/// 原始音频（任务级事实，由 import 产出）。
 ///
-/// 与 [`VideoSourcePath`] 同款：落点是约定拼法，import 固定写到
-/// `{video_dir}/audio_source.wav`，消费者按同一规则拼回来。
+/// 与 [`VideoSourcePath`] 同款：唯一来源是 [`WorkflowInput::audio_source_path`]。
 #[derive(Debug, Clone, PartialEq, Eq, Display, AsRef)]
 #[display("{}", _0.display())]
 #[as_ref(forward)]
 pub struct AudioSourcePath(PathBuf);
 
 impl AudioSourcePath {
-    /// 按约定拼：`{video_dir}/audio_source.wav`（import 的落点）。
+    /// 从内存事实构造（步骤应走这里）。
+    pub fn from_workflow_input(wfi: &crate::input::WorkflowInput) -> Self {
+        Self(PathBuf::from(&wfi.audio_source_path))
+    }
+
+    /// 按约定拼：`{video_dir}/audio_source.wav`——仅供测试夹具 / 非 workflow 场景。
     pub fn from_video_dir(video_dir: impl AsRef<Path>) -> Self {
         Self(video_dir.as_ref().join("audio_source.wav"))
     }

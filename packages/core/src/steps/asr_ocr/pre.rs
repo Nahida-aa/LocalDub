@@ -154,8 +154,8 @@ pub async fn step_asr_ocr_pre(sc: impl StepCtxView, deps: AsrOcrPreDeps) -> Resu
         },
     )?;
 
-    // 原视频路径由 video_dir 约定拼出（与 deps 的 asr_path 同源，不单独进 deps）
-    let video_source_path = VideoSourcePath::from_video_dir(&video_dir);
+    // 原视频路径从 WorkflowInput 的内存事实取（import 落定，不按 video_dir 拼名）
+    let video_source_path = VideoSourcePath::from_workflow_input(sc.ctx().input());
     let video_source = video_source_path.as_path();
     if !video_source.exists() {
         return Err(anyhow::anyhow!(

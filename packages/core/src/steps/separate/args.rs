@@ -190,6 +190,6 @@ fn default_stems() -> Vec<Stem> {
 }
 
 // 旧 `SeparateInput` 已删除：步骤签名改为 `step_separate(sc: MyStepCtx)`——
-// 意图面（args / output_mode）经 `sc.ctx.input` 现取，事实面（audio_source.wav
-// 约定路径）在步骤体内经 `AudioSourcePath::from_video_dir` 构造。
+// 意图面（args / output_mode）与事实面（音频完整路径）都从 `sc.ctx().input()`
+// 这个 WorkflowInput 取，事实面经 `AudioSourcePath::from_workflow_input` 构造。
 // 依赖清单的声明职责由 docs/workflow/INTEGRATION-PLAN.md §5 的勘察记录接管。

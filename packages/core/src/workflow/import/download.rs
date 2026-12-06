@@ -65,11 +65,12 @@ pub fn import_video(input: &Input) -> anyhow::Result<(WorkflowState, Input)> {
         args.download_subtitles,
     )?;
 
-    // 探测帧率
+    // 探测帧率与总时长（任务事实，回填到 input.json 供 WorkflowInput 一次性读进内存）
     let frame_rate = probe_frame_rate(&downloaded.video_path);
+    let duration_ms = crate::steps::utils::probe_duration_ms(&downloaded.video_path);
     info!(
-        "[import] 帧率: {}/{}",
-        frame_rate.numerator, frame_rate.denominator
+        "[import] 帧率: {}/{} 时长: {}ms",
+        frame_rate.numerator, frame_rate.denominator, duration_ms
     );
 
     let output_mode = args.output_mode;
@@ -96,6 +97,9 @@ pub fn import_video(input: &Input) -> anyhow::Result<(WorkflowState, Input)> {
         frame_rate,
         video_source_path: Some(downloaded.video_path.clone()),
         audio_source_path: Some(downloaded.audio_path.clone()),
+        // 运行事实只落 view.json（展示 + 构造 WorkflowInput 的来源），
+        // input.json 仍是纯用户配置，不塞任何运行时事实。
+        duration_ms: Some(duration_ms),
     };
 
     write_state(&video_dir_str, &state).map_err(anyhow::Error::msg)?;
