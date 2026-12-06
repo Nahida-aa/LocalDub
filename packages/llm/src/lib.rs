@@ -256,8 +256,13 @@ pub trait ToolHandler: Send + Sync {
     fn input_normalizer(&self) -> Option<&dyn ToolInputNormalizer> {
         None
     }
-    /// 执行工具，接收归一化后的 Input Value：Ok 终止并返回值，Err 作为 feedback 回传重试。
+    /// 执行工具，接收归一化后的 Input Value：Ok 返回本轮结果，Err 作为 feedback 回传重试。
     fn handle(&self, input: &serde_json::Value) -> Result<String, String>;
+    /// 本轮结果是否已满足全部需求。默认 true（一次成功即终止）。
+    /// 返回 Ok(false) 时 loop 会继续，并把 feedback 回传给模型；已成功的结果由 loop 累积。
+    fn is_complete(&self, _output: &str) -> Result<bool, String> {
+        Ok(true)
+    }
 }
 
 /// 自己实现的 tool loop：驱动「模型调 tool → handler 处理 → 结果/feedback 回传」，
@@ -311,6 +316,8 @@ where
     }));
 
     let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
+    // 多轮累积：模型一轮没答全时，已收到的部分保留在这里，同上下文继续补。
+    let mut accumulated: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
 
     for turn in 0..max_turns {
         let completion = send(&messages, &opts).await?;
@@ -390,11 +397,40 @@ where
         }
 
         if !success_outputs.is_empty() && success_outputs.len() == completion.tool_calls.len() {
-            // 本轮所有 tool call 都成功 → 第一个成功结果即最终译文（透穿）。
-            return Ok(success_outputs.remove(0));
+            // 累积本轮成功结果（多轮时保留之前已收到的部分）。
+            for out in &success_outputs {
+                if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(out) {
+                    for (k, v) in map {
+                        accumulated.insert(k, v);
+                    }
+                }
+            }
+            // handler 判断是否已满足全部需求（默认 true = 一次成功即终止）。
+            let merged = serde_json::Value::Object(accumulated.clone()).to_string();
+            match handler.is_complete(&merged) {
+                Ok(true) => return Ok(merged),
+                Ok(false) => {
+                    // 未齐全：把"已收到哪些"作为新的 user 消息追加到同一上下文，
+                    // 让模型下一轮只补缺失的（保持原编号）。
+                    let feedback = format!(
+                        "已收到 {} 项：{}。请只返回缺失的项，使用相同的数字 key，不要重复已收到的。",
+                        accumulated.len(),
+                        serde_json::Value::Object(accumulated.clone()).to_string()
+                    );
+                    messages.push(ChatMessage::user(feedback));
+                }
+                Err(fb) => {
+                    messages.push(ChatMessage::user(fb));
+                }
+            }
         }
     }
 
+    // 用尽轮次：若已有部分结果，返回已累积的（让调用方决定如何处理不完整）。
+    if !accumulated.is_empty() {
+        tracing::warn!(target: "llm", tool = handler.name(), "tool loop 用尽 {max_turns} 轮，返回已累积的 {} 项", accumulated.len());
+        return Ok(serde_json::Value::Object(accumulated).to_string());
+    }
     Err(anyhow::anyhow!("tool loop 用尽 max_turns={max_turns} 轮仍未成功"))
 }
 
@@ -607,8 +643,15 @@ impl ToolHandler for TranslationToolHandler {
     }
 
     fn handle(&self, input: &serde_json::Value) -> Result<String, String> {
-        // 归一化已由钩子完成，这里透穿成字符串（tool loop 据此终止）。
+        // 归一化已由钩子完成，这里透穿成字符串（tool loop 据此累积）。
         serde_json::to_string(input).map_err(|e| format!("序列化结果失败: {e}"))
+    }
+
+    fn is_complete(&self, output: &str) -> Result<bool, String> {
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(output)
+            .map_err(|e| format!("累积结果不是 JSON 对象: {e}"))?;
+        // 1..N 全部齐全才算完成；缺失的交给 tool loop 在同一上下文继续补。
+        Ok((1..=self.n).all(|i| map.contains_key(&i.to_string())))
     }
 }
 

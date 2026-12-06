@@ -5,13 +5,19 @@
 //! - 模型被要求调用 `submit` tool，arguments 是逐句译文。
 //! - handler 用归一化器把 provider 自造结构（agnes 实测 argument/arguments/content/
 //!   param1/编号行等）解析成标准 `{"1":...}`；失败把 feedback 回传，模型在同上下文重试。
-//! - 归一化成功即 tool loop 终止（透穿结果）；外层再逐句 `check_sentence` 校验质量。
+//! - handler 归一化成功后由 `is_complete` 判断是否齐全；不足 N 句时在同一上下文
+//!   回传"已收到哪些 + 还缺哪些"，loop 累积部分结果继续补，齐全才终止。
+//! - 外层再逐句 `check_sentence` 校验质量。
 //! - 重试耗尽仍有缺失则返回 [`TranslateBatchError`] (携带已译部分), 由调用方写 partial。
 
 use crate::steps::translate::parse_json_reply;
 
 /// 重试次数 (镜像 TS 的 3 次)。
 pub const MAX_ATTEMPTS: usize = 3;
+
+/// tool loop 轮数上限：单批全篇时模型可能一轮只给部分句子，
+/// 由 loop 在同一上下文累积后继续补，给足够轮次（每轮约 50 句，12 轮可覆盖 600 句）。
+const TOOL_LOOP_MAX_TURNS: usize = 12;
 
 /// 目标非中文时, 译文中汉字占比超过这个值即视为失败 (LLM 偷懒没翻译)。
 pub const MAX_CHINESE_RATIO: f64 = 0.3;
@@ -145,7 +151,7 @@ pub async fn translate_batch(
             &numbered,
             &handler,
             &opts,
-            MAX_ATTEMPTS,
+            TOOL_LOOP_MAX_TURNS,
         ).await {
             Ok(out) => out,
             Err(e) => {

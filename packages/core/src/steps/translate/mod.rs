@@ -304,7 +304,9 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             &corrections_str,
         );
 
-        let total_batches = texts.chunks(partial::BATCH_SIZE).count();
+        // 全部句子一次处理：同一个 tool loop 上下文，部分成功由 loop 内部累积后继续补，
+        // 不再按 BATCH_SIZE 分批（分批会切断上下文、丢失跨批术语一致性）。
+        let total_batches = usize::from(!texts.is_empty());
         let partial_path = translation_partial_path(&video_dir, &target_lang);
         // 归一化失败诊断留档：模型随机失败不可复现，攒几次才能看出失败模式分布。
         let failure_log = Path::new(&video_dir)
@@ -334,7 +336,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
                 if !completed.contains(&bi) {
                     continue;
                 }
-                let start = bi * partial::BATCH_SIZE;
+                let start = 0usize; // 单批模式：batch_index 恒为 0
                 for (k, ps) in segs.iter().enumerate() {
                     let gi = start + k;
                     if gi < dsts.len() && !ps.missing {
@@ -344,7 +346,8 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             }
         }
 
-        for (i, chunk) in texts.chunks(partial::BATCH_SIZE).enumerate() {
+        // 单批：一次传全部句子，让 tool loop 在同一上下文里累积部分结果。
+        for (i, chunk) in std::iter::once(texts.as_slice()).enumerate() {
             if completed.contains(&i) {
                 tracing::info!(target: "translate", "batch {}/{}: 已完成, 跳过", i + 1, total_batches);
                 continue;
@@ -354,7 +357,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             match batch::translate_batch(&batch, &system, &target_lang, &api_base, api_key.as_deref(), &model, Some(&failure_log)).await {
                 Ok(results) => {
                     for (k, r) in results.into_iter().enumerate() {
-                        let gi = i * partial::BATCH_SIZE + k;
+                        let gi = k; // 单批模式
                         if gi < dsts.len() {
                             dsts[gi] = Some(r.replace("——", "，"));
                         }
@@ -364,7 +367,7 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
                 Err(e) => {
                     // 把已译部分写进 partial (含缺失标注), 然后暴露错误
                     for (k, opt) in e.filled.into_iter().enumerate() {
-                        let gi = i * partial::BATCH_SIZE + k;
+                        let gi = k; // 单批模式
                         if gi < dsts.len() {
                             dsts[gi] = opt.map(|s| s.replace("——", "，"));
                         }
