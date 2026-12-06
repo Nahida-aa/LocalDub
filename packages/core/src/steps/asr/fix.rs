@@ -130,7 +130,9 @@ pub async fn step_asr_fix(
     // 规范化字幕产物（下游 translate/split_audio/mix_video 的唯一契约）。
     let srt_segs: Vec<subtitle::SubtitleSegment> = segments
         .iter()
-        .map(|s| subtitle::SubtitleSegment {
+        .enumerate()
+        .map(|(i, s)| subtitle::SubtitleSegment {
+            idx: (i + 1) as u32,
             text: s.text.clone(),
             start_ms: s.start_ms,
             end_ms: s.end_ms,

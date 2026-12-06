@@ -108,6 +108,7 @@ impl SubtitleSegments {
                 continue;
             }
             segs.push(SubtitleSegment {
+                idx: segs.len() as u32 + 1,
                 text: b[2..].join("\n"),
                 start_ms: parse_srt_time(times[0]),
                 end_ms: parse_srt_time(times[1]),
@@ -281,11 +282,13 @@ mod tests {
         let p = std::path::Path::new(&dir).join("out.srt");
         let segs = SubtitleSegments(vec![
             SubtitleSegment {
+                idx: 1,
                 text: "你好".into(),
                 start_ms: 0,
                 end_ms: 1000,
             },
             SubtitleSegment {
+                idx: 2,
                 text: "世界".into(),
                 start_ms: 1000,
                 end_ms: 2500,
@@ -313,11 +316,13 @@ mod tests {
         let p = std::path::Path::new(&dir).join("rt.srt");
         let original = SubtitleSegments(vec![
             SubtitleSegment {
+                idx: 1,
                 text: "你好".into(),
                 start_ms: 0,
                 end_ms: 1000,
             },
             SubtitleSegment {
+                idx: 2,
                 text: "世界".into(),
                 start_ms: 1000,
                 end_ms: 2500,

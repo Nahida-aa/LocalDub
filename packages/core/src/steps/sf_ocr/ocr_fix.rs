@@ -144,16 +144,22 @@ pub async fn step_sf_ocr_fix(
 
     // 规范化字幕产物（下游 translate/split_audio/mix_video 的唯一契约）——
     // llmFix 与否已由上面消化，这里统一落最终结果。
-    let srt_segs: Vec<subtitle::SubtitleSegment> = final_segments
+    let mut srt_segs: Vec<subtitle::SubtitleSegment> = final_segments
         .iter()
-        .filter_map(|s| {
+        .enumerate()
+        .filter_map(|(i, s)| {
             Some(subtitle::SubtitleSegment {
+                idx: (i + 1) as u32,
                 text: s.get("text")?.as_str()?.to_string(),
                 start_ms: s.get("start_ms")?.as_u64()? as u32,
                 end_ms: s.get("end_ms")?.as_u64()? as u32,
             })
         })
         .collect();
+    // filter_map 可能跳过非法段，idx 重排为连续 1-based。
+    for (i, seg) in srt_segs.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
     crate::steps::utils::write_srt_json(sf_ocr_fix::SrtPath::new(&video_dir).as_path(), &srt_segs)?;
 
     set_step_anyhow(

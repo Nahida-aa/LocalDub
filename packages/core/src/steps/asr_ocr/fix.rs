@@ -546,6 +546,7 @@ mod tests {
         let asr_segs = vec![
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "你好".into(),
                     start_ms: 0,
                     end_ms: 1000,
@@ -557,6 +558,7 @@ mod tests {
             },
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "世界".into(),
                     start_ms: 900,
                     end_ms: 2000,
@@ -578,6 +580,7 @@ mod tests {
         let ocr_segs = vec![
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "你好".into(),
                     start_ms: 0,
                     end_ms: 1000,
@@ -589,6 +592,7 @@ mod tests {
             },
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "世界".into(),
                     start_ms: 950,
                     end_ms: 2000,
@@ -609,6 +613,7 @@ mod tests {
         let segs = vec![
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "hello".into(),
                     start_ms: 0,
                     end_ms: 1000,
@@ -620,6 +625,7 @@ mod tests {
             },
             OcrSegment {
                 base: SubtitleSegment {
+                    idx: 1,
                     text: "hello".into(),
                     start_ms: 1500,
                     end_ms: 2000,
@@ -640,6 +646,7 @@ mod tests {
         // 三个 OCR 段文本各不相同; 仅 "我再找别人托个梦" 与 ASR "我在找别人托个梦"
         // 匹配 (edit_distance=1), 其余不匹配的段必须保留自身时间, 不能塌缩到 ASR 时间。
         let asr_segs = vec![SubtitleSegment {
+            idx: 1,
             text: "我在找别人托个梦".into(),
             start_ms: 42040,
             end_ms: 60690,
@@ -648,6 +655,7 @@ mod tests {
             OcrSegmentWithAdjust {
                 base: OcrSegment {
                     base: SubtitleSegment {
+                        idx: 1,
                         text: "哦".into(),
                         start_ms: 42040,
                         end_ms: 42190,
@@ -664,6 +672,7 @@ mod tests {
             OcrSegmentWithAdjust {
                 base: OcrSegment {
                     base: SubtitleSegment {
+                        idx: 1,
                         text: "姐".into(),
                         start_ms: 58190,
                         end_ms: 58690,
@@ -680,6 +689,7 @@ mod tests {
             OcrSegmentWithAdjust {
                 base: OcrSegment {
                     base: SubtitleSegment {
+                        idx: 1,
                         text: "我再找别人托个梦".into(),
                         start_ms: 59690,
                         end_ms: 60690,

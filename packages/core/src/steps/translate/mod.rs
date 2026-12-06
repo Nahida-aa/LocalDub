@@ -619,6 +619,7 @@ mod tests {
                     .join(producer_dir)
                     .join("srt.json"),
                 &[subtitle::SubtitleSegment {
+                    idx: 1,
                     text: "t".into(),
                     start_ms: 0,
                     end_ms: 1,
@@ -652,6 +653,7 @@ mod tests {
         let texts: Vec<String> = (0..n).map(|i| format!("t{i}")).collect();
         let srt: Vec<subtitle::SubtitleSegment> = (0..n)
             .map(|i| subtitle::SubtitleSegment {
+                idx: (i + 1) as u32,
                 text: String::new(),
                 start_ms: (i * 100) as u32,
                 end_ms: (i * 100 + 50) as u32,

@@ -297,7 +297,9 @@ fn build_source_srt_dub_branch(
     let segs = crate::steps::utils::srt::SubtitleSegments(
         data.segments
             .into_iter()
-            .map(|t| subtitle::SubtitleSegment {
+            .enumerate()
+            .map(|(i, t)| subtitle::SubtitleSegment {
+                idx: (i + 1) as u32,
                 text: t.timing.text.trim().to_string(),
                 start_ms: t.actual_start,
                 end_ms: t.actual_end,

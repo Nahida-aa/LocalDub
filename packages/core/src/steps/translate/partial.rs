@@ -104,6 +104,7 @@ mod tests {
     fn segs(n: usize) -> Vec<SubtitleSegment> {
         (0..n)
             .map(|i| SubtitleSegment {
+                idx: (i + 1) as u32,
                 text: String::new(),
                 start_ms: (i * 100) as u32,
                 end_ms: (i * 100 + 50) as u32,

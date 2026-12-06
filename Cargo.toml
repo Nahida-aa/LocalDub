@@ -38,13 +38,13 @@ aa_workflow_core = { git = "https://github.com/Nahida-aa/aa-workflow.git", rev =
 aa_workflow_middlewares = { git = "https://github.com/Nahida-aa/aa-workflow.git", rev = "81631aa456ce2772ae6b0b725c39b33f70de96f4" }
 # vision-lab 09dc6ac 起包名/文件夹名/bin 名统一 `-` → `_`（subtitle_ocr /
 # subtitle_ocr_post / subtitle_finder / rapidocr_ort / ocr_types ...）。
-ocr_types = { git = "https://github.com/Nahida-aa/vision-lab", rev = "09dc6ac", features = ["specta-types"] }
-subtitle_ocr_post = { git = "https://github.com/Nahida-aa/vision-lab", rev = "09dc6ac", features = ["specta-types"] }
+ocr_types = { git = "https://github.com/Nahida-aa/vision-lab", rev = "b781e035538fd115f3a6ab1ab7bf766d12c22103", features = ["specta-types"] }
+subtitle_ocr_post = { git = "https://github.com/Nahida-aa/vision-lab", rev = "b781e035538fd115f3a6ab1ab7bf766d12c22103", features = ["specta-types"] }
 # subtitle-ocr-types 承载除 OcrBoxResult 外的字幕 OCR 产物/管线类型（FrameResult /
 # OcrSegment / OcrFramesResult / compute_box_* / edit_distance 等）；subtitle 承载
 # 纯字幕领域 SubtitleSegment。自 vision-lab 拆分后，LocalDub 直接依赖这两个 crate。
-subtitle_ocr_types = { git = "https://github.com/Nahida-aa/vision-lab", rev = "09dc6ac", features = ["specta-types"] }
-subtitle = { git = "https://github.com/Nahida-aa/vision-lab", rev = "09dc6ac", features = ["specta-types"] }
+subtitle_ocr_types = { git = "https://github.com/Nahida-aa/vision-lab", rev = "b781e035538fd115f3a6ab1ab7bf766d12c22103", features = ["specta-types"] }
+subtitle = { git = "https://github.com/Nahida-aa/vision-lab", rev = "b781e035538fd115f3a6ab1ab7bf766d12c22103", features = ["specta-types"] }
 regex = "1"
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }

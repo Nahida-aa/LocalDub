@@ -79,9 +79,11 @@ impl From<SplitAudioTimingResult> for SubtitleSegments {
     fn from(v: SplitAudioTimingResult) -> Self {
         v.segments
             .into_iter()
-            .map(|s| {
+            .enumerate()
+            .map(|(i, s)| {
                 let dst = s.dst.trim();
                 SubtitleSegment {
+                    idx: (i + 1) as u32,
                     text: if dst.is_empty() {
                         s.text.trim().to_string()
                     } else {

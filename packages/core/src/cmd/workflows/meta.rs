@@ -236,6 +236,7 @@ mod tests {
     #[test]
     fn build_meta_prompt_includes_title_and_subtitles() {
         let segs = SubtitleSegments(vec![SubtitleSegment {
+            idx: 1,
             text: "你知道 TypeScript 是什么样的".to_string(),
             start_ms: 160,
             end_ms: 4900,

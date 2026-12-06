@@ -88,10 +88,12 @@ impl From<MixAudioOutputTimings> for SubtitleSegments {
     fn from(v: MixAudioOutputTimings) -> Self {
         v.segments
             .into_iter()
-            .map(|t| {
+            .enumerate()
+            .map(|(i, t)| {
                 let base = &t.timing;
                 let dst = base.dst.trim();
                 SubtitleSegment {
+                    idx: (i + 1) as u32,
                     text: if dst.is_empty() {
                         base.text.trim().to_string()
                     } else {

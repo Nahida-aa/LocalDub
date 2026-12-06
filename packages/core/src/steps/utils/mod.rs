@@ -790,6 +790,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let seg = |start_ms: u32, end_ms: u32| subtitle::SubtitleSegment {
+            idx: 1,
             text: "t".into(),
             start_ms,
             end_ms,

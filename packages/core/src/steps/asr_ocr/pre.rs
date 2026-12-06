@@ -56,12 +56,14 @@ static SPLIT_RE: std::sync::LazyLock<regex::Regex> =
 
 /// Split long ASR segments by punctuation using word-level timestamps.
 fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
-    segs.iter()
+    let mut out: Vec<SubtitleSegment> = segs
+        .iter()
         .flat_map(|seg| {
             let ws = match &seg.words {
                 Some(w) if w.len() >= 2 => w,
                 _ => {
                     return vec![SubtitleSegment {
+                        idx: 0,
                         text: seg.text.clone(),
                         start_ms: seg.start_ms,
                         end_ms: seg.end_ms,
@@ -82,6 +84,7 @@ fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
             split_idx.dedup();
             if split_idx.len() <= 1 && !has_space_split {
                 return vec![SubtitleSegment {
+                    idx: 0,
                     text: seg.text.clone(),
                     start_ms: seg.start_ms,
                     end_ms: seg.end_ms,
@@ -98,6 +101,7 @@ fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
             use_idx.push(split_idx[split_idx.len() - 1]);
             if use_idx.len() <= 1 && !has_space_split {
                 return vec![SubtitleSegment {
+                    idx: 0,
                     text: seg.text.clone(),
                     start_ms: seg.start_ms,
                     end_ms: seg.end_ms,
@@ -107,6 +111,7 @@ fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
             let mut prev_idx = 0;
             for &end_idx in &use_idx {
                 sub_segs.push(SubtitleSegment {
+                    idx: 0,
                     text: ws[prev_idx..=end_idx]
                         .iter()
                         .map(|w| w.word.as_str())
@@ -119,6 +124,7 @@ fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
             }
             if prev_idx < ws.len() {
                 sub_segs.push(SubtitleSegment {
+                    idx: 0,
                     text: ws[prev_idx..]
                         .iter()
                         .map(|w| w.word.as_str())
@@ -130,7 +136,12 @@ fn split_asr_by_words(segs: &[AsrSegment]) -> Vec<SubtitleSegment> {
             }
             sub_segs
         })
-        .collect()
+        .collect::<Vec<_>>();
+    // flat_map 产生的 idx 是占位值；按最终顺序重排为连续 1-based。
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
 }
 
 /// Entry point (mirrors TS `stepAsrOcrPre`).
