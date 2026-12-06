@@ -155,13 +155,13 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
                 "-i".into(),
                 mixed_audio.to_string_lossy().to_string(),
                 "-vf".into(),
-                filter,
+                filter.clone(),
                 "-map".into(),
                 "0:v:0".into(),
                 "-map".into(),
                 "1:a:0".into(),
             ];
-            args.extend(enc_args);
+            args.extend(enc_args.clone());
             args.extend([
                 "-c:a".into(),
                 "aac".into(),
@@ -172,6 +172,32 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             ]);
             ffmpeg_timeout(&args, RENDER_TIMEOUT_MS)
                 .map_err(|e| anyhow!("mix_video (dub) ffmpeg 失败: {e}"))?;
+
+            // dub 模式额外渲染「原音轨 + 烧录字幕」版本（用户可选，代价多一次完整渲染）。
+            if cfg.with_only_subtitle {
+                let only_subtitle = final_video_dir.join(format!("{video_id}.only-subtitle.mp4"));
+                let mut args: Vec<String> = vec![
+                    "-i".into(),
+                    video_file_path.clone(),
+                    "-vf".into(),
+                    filter,
+                    "-map".into(),
+                    "0:v:0".into(),
+                    "-map".into(),
+                    "0:a:0?".into(),
+                ];
+                args.extend(enc_args);
+                args.extend([
+                    "-c:a".into(),
+                    "copy".into(),
+                    "-movflags".into(),
+                    "+faststart".into(),
+                    only_subtitle.to_string_lossy().to_string(),
+                ]);
+                ffmpeg_timeout(&args, RENDER_TIMEOUT_MS)
+                    .map_err(|e| anyhow!("mix_video (only-subtitle) ffmpeg 失败: {e}"))?;
+                tracing::info!(target: "mix_video", "Wrote only-subtitle video: {}", only_subtitle.display());
+            }
         }
     }
 
