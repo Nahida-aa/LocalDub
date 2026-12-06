@@ -314,10 +314,41 @@ impl WorkflowInput {
         )
     }
 
-    /// 用户输入 + import 探测的运行事实 → WorkflowInput。
+    /// import 刚落定的 view.json 投影 + 用户输入 → WorkflowInput。
     ///
-    /// 用户配置（Input）不带事实字段；事实由 import 探测后一次性传入，
-    /// 构造出的 WorkflowInput 序列化到任务目录 input.json，start/resume 直接读回。
+    /// import_and_start 走这里：import 刚探测过，直接用它的 WorkflowState 事实，
+    /// 不回读磁盘。与 [`Self::from_input`] 的区别只是事实来源，语义都是"构造一次进内存"。
+    pub fn from_import_view(
+        input: Input,
+        view: &crate::state::WorkflowState,
+    ) -> Result<Self, String> {
+        let need = |name: &str| {
+            format!("import 未落定 {name}（view.json 缺少事实字段）")
+        };
+        let video_source_path = view
+            .video_source_path
+            .clone()
+            .ok_or_else(|| need("video_source_path"))?;
+        let audio_source_path = view
+            .audio_source_path
+            .clone()
+            .ok_or_else(|| need("audio_source_path"))?;
+        let duration_ms = view.duration_ms.unwrap_or_else(|| {
+            crate::steps::utils::probe_duration_ms(&video_source_path)
+        });
+        Self::new(
+            input,
+            video_source_path,
+            audio_source_path,
+            view.frame_rate,
+            duration_ms,
+        )
+    }
+
+    /// 用户输入 + 显式运行事实 → WorkflowInput。
+    ///
+    /// 用户配置（Input）不带事实字段；事实由 import 探测后一次性传入。
+    /// WorkflowInput 是纯运行时结构，不持久化——input.json 仍是用户配置。
     pub fn new(
         input: Input,
         video_source_path: String,

@@ -42,24 +42,8 @@ pub async fn import_and_start_workflow(input: &Input) -> anyhow::Result<String> 
         crate::workflow::import::download::import_video(input).context("import_video 失败")?;
     println!("[cli] 导入完成, video_dir = {}", st.workflow.video_dir);
 
-    // import 刚探测到的事实直接构造，不再回读 view.json（只读一次进内存）。
-    let video_source_path = st.video_source_path.clone().ok_or_else(|| {
-        anyhow::anyhow!("import 未落定 video_source_path（view.json 缺失事实字段）")
-    })?;
-    let audio_source_path = st.audio_source_path.clone().ok_or_else(|| {
-        anyhow::anyhow!("import 未落定 audio_source_path（view.json 缺失事实字段）")
-    })?;
-    let duration_ms = st.duration_ms.unwrap_or_else(|| {
-        crate::steps::utils::probe_duration_ms(&video_source_path)
-    });
-    let wfi = WorkflowInput::new(
-        input,
-        video_source_path,
-        audio_source_path,
-        st.frame_rate,
-        duration_ms,
-    )
-    .map_err(anyhow::Error::msg)?;
+    // import 刚落定的 view 事实直接构造，不再回读磁盘（只读一次进内存）。
+    let wfi = WorkflowInput::from_import_view(input, &st).map_err(anyhow::Error::msg)?;
     run_from_imported(wfi, &st.workflow.video_dir).await?;
 
     println!("[cli] 完成: {}", st.workflow.video_dir);
