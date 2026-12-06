@@ -9,6 +9,7 @@
 | 条目 | 状态 | 一句话 |
 | --- | --- | --- |
 | [GPU 编码路径对比](gpu-encode-paths.md) | 待探索 | Vulkan / VAAPI / AMF 调优，哪条能让 4K 编码更快 |
+| [TTS 质量信号](tts-quality-signal.md) | 已调查（结论：无） | VoxCPM 响应里有没有质量分——模型/Gradio/client 三层都没有 |
 
 ## 约定
 
