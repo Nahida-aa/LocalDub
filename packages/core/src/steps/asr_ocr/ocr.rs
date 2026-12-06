@@ -6,6 +6,7 @@
 use crate::cmd::env::input::EnvKey;
 use crate::cmd::env::ensure_bin;
 use crate::steps::asr_ocr::args::{AsrOcrDeps, AsrOcrOutput};
+use crate::steps::sf_ocr::args::OcrDevice;
 use crate::steps::utils::paths::asr_ocr;
 use crate::steps::utils::{asr_ocr_dir, now_iso, set_step_anyhow, StepPatch, StepStatus};
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
@@ -41,9 +42,15 @@ pub async fn step_asr_ocr(sc: impl StepCtxView, deps: AsrOcrDeps) -> Result<AsrO
         ));
     }
 
-    let bin = ensure_bin(EnvKey::SubtitleOcrBin).await.map_err(|e| {
+    // device=directml → 专用 GPU bin（与 sf_ocr 同款；Linux 无资产会明确报未发布）。
+    let (key, key_name) = if cfg.ocr.device == OcrDevice::Directml {
+        (EnvKey::SubtitleOcrDirectmlBin, "subtitle_ocr_directml_bin")
+    } else {
+        (EnvKey::SubtitleOcrBin, "subtitle_ocr_bin")
+    };
+    let bin = ensure_bin(key).await.map_err(|e| {
         anyhow::anyhow!(
-            "{e}\nIf download fails, run: cargo run -p cli -- env --action ensure --targets subtitle_ocr_bin"
+            "{e}\nIf download fails, run: cargo run -p cli -- env --action ensure --targets {key_name}"
         )
     })?;
 

@@ -95,7 +95,12 @@ pub fn infer_targets(input: &Input) -> (Vec<EnvKey>, HashMap<EnvKey, String>) {
             add(EnvKey::SubtitleOcrDirectmlBin, &mut set);
         }
     }
-    // asr_ocr 阶段依赖 subtitle_ocr_bin
+    // asr_ocr 阶段依赖 subtitle_ocr_bin（device=directml 时切专用 bin）
+    if subtitle_source == SubtitleSource::AsrOcr
+        && input.steps.asr_ocr.ocr.device == OcrDevice::Directml
+    {
+        add(EnvKey::SubtitleOcrDirectmlBin, &mut set);
+    }
     if subtitle_source != SubtitleSource::Asr {
         add(EnvKey::SubtitleOcrBin, &mut set);
     }
