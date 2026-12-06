@@ -52,6 +52,11 @@ pub struct TtsArgs {
     /// 本地 voxcpm 二进制不走 gradio，此参数仅 cloud 运行时生效。
     #[serde(default = "default_cfg_value")]
     pub cfg_value: f64,
+    /// 是否把当前段原文作为 VoxCPM 的 `prompt_text`（参考音频转写）传进去，开启
+    /// 文本引导的极致克隆模式。默认 false：只靠参考音频定音色（isolated 克隆），
+    /// 避免英文原文把中文译文的发音带偏（听到大量英文）。仅 cloud 运行时生效。
+    #[serde(default)]
+    pub use_prompt_text: bool,
 }
 
 impl Default for TtsArgs {
@@ -63,6 +68,7 @@ impl Default for TtsArgs {
             regen_indices: None,
             ref_audio_x2: false,
             cfg_value: default_cfg_value(),
+            use_prompt_text: false,
         }
     }
 }

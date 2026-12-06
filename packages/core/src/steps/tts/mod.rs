@@ -346,8 +346,9 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
             // 先清掉上一轮可能的坏产物, 避免写失败时 probe 读到旧文件
             let _ = fs::remove_file(&out_path_synth);
             if let Some(cloud) = &cloud {
+                let prompt_text = args.use_prompt_text.then_some(item_text.as_str());
                 let samples = cloud
-                    .generate(&text, &ref_for_tts, Some(&item_text), args.cfg_value)
+                    .generate(&text, &ref_for_tts, prompt_text, args.cfg_value)
                     .await
                     .map_err(|e| anyhow::anyhow!("voxcpm cloud 段 {idx} 失败: {e}"))?;
                 voxcpm_cloud::write_wav(&samples.samples, samples.sample_rate, &out_path_synth)
@@ -491,14 +492,16 @@ mod tests {
         assert!(!cfg.ref_audio_x2);
         assert_eq!(cfg.regen_indices, None);
         assert_eq!(cfg.cfg_value, 2.0, "cfg_value 默认沿用原硬编码值");
+        assert!(!cfg.use_prompt_text, "默认不传 prompt_text，避免英文原文带偏发音");
 
         let cfg2 = TtsArgs::from_input(&input_at(
-            json!({"steps": {"tts": {"skip_existing": false, "ref_audio_x2": true, "regen_indices": [1,2,3], "cfg_value": 3.5}}}),
+            json!({"steps": {"tts": {"skip_existing": false, "ref_audio_x2": true, "regen_indices": [1,2,3], "cfg_value": 3.5, "use_prompt_text": true}}}),
         ));
         assert!(!cfg2.skip_existing);
         assert!(cfg2.ref_audio_x2);
         assert_eq!(cfg2.regen_indices, Some(vec![1, 2, 3]));
         assert_eq!(cfg2.cfg_value, 3.5);
+        assert!(cfg2.use_prompt_text);
     }
 
     #[tokio::test]
