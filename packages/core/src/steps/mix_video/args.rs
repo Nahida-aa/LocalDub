@@ -91,6 +91,14 @@ pub struct MixVideoArgs {
     /// 输出 `<final_dir>/<video_id>.only-subtitle.mp4`，代价是多一次完整视频渲染。
     #[serde(default)]
     pub with_only_subtitle: bool,
+    /// 输出视频最大高度（像素），默认 1080；0 = 不限制。
+    /// 4K 输入在 iGPU 上编码极慢（780M VCN 4K ~0.43x），降到 1080p 可显著提速。
+    #[serde(default = "default_max_height")]
+    pub max_height: u32,
+}
+
+fn default_max_height() -> u32 {
+    1080
 }
 
 impl Default for MixVideoArgs {
@@ -107,6 +115,7 @@ impl Default for MixVideoArgs {
             bgm_gain: default_bgm_gain(),
             dub_gain: default_dub_gain(),
             with_only_subtitle: false,
+            max_height: default_max_height(),
         }
     }
 }

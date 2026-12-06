@@ -80,7 +80,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             let segs: SubtitleSegments = timings.into();
             segs.write_srt(&sub_path)
                 .map_err(|e| anyhow!("写字幕 SRT 失败: {e}"))?;
-            let filter = sub_filter_arg(&sub_path.to_string_lossy(), &style);
+            let filter = render_filter(&sub_path.to_string_lossy(), &style, cfg.max_height);
             let (_enc, enc_args) = select_h264_encoder();
             let mut args: Vec<String> = vec![
                 "-i".into(),
@@ -117,7 +117,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             let bgm_file = bgm_path.as_path().to_path_buf();
 
             build_subtitle_srt_dub_branch(&mix_audio_timings_path, &sub_path)?;
-            let filter = sub_filter_arg(&sub_path.to_string_lossy(), &style);
+            let filter = render_filter(&sub_path.to_string_lossy(), &style, cfg.max_height);
             // 配音 + 背景音 sidechain 压缩混流
             let mixed_audio = mix_video.join("audio_mixed.m4a");
             let dub_gain = cfg.dub_gain;
@@ -241,6 +241,17 @@ fn filter_sub_path(sub_path: &str) -> String {
 fn sub_filter_arg(sub_path: &str, style: &str) -> String {
     let escaped = filter_sub_path(sub_path).replace('\'', "\\'");
     format!("subtitles=filename='{escaped}':force_style='{style}'")
+}
+
+/// 烧录字幕 + 按 max_height 降分辨率。顺序：subtitles → scale，
+/// 字幕按 PlayResY=288 渲染后随视频一起缩放，视觉字号比例保持不变。
+fn render_filter(sub_path: &str, style: &str, max_height: u32) -> String {
+    let subs = sub_filter_arg(sub_path, style);
+    if max_height == 0 {
+        return subs;
+    }
+    // scale 宽度 -2 保证偶数（H.264 yuv420p 要求），高度按 iframe 上限。
+    format!("{subs},scale=-2:'min(ih,{max_height})'")
 }
 
 /// 用 OCR 产物推断 MarginV（参数 > 推断 > 默认的中间层）。
