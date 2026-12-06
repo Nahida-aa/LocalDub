@@ -621,9 +621,14 @@ fn run_with_progress(
         .stderr
         .take()
         .ok_or_else(|| anyhow!("无法获取 {bin} stderr"))?;
+    // stderr 已被 BufReader 逐行消费，out.stderr 必为空；这里同步累积原始行，
+    // 失败时才能把 ffmpeg/yt-dlp 的真实错误带出来（之前只有「退出码 234: 」）。
+    let mut stderr_log = String::new();
     let reader = BufReader::new(stderr);
     for line in reader.lines() {
         let line = line?;
+        stderr_log.push_str(&line);
+        stderr_log.push('\n');
         on_line(&line, &pb);
     }
 
@@ -631,8 +636,11 @@ fn run_with_progress(
     pb.finish_and_clear();
     let elapsed = t0.elapsed().as_secs_f32();
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(anyhow!("{bin} 退出码 {:?}: {}", out.status.code(), stderr));
+        return Err(anyhow!(
+            "{bin} 退出码 {:?}: {}",
+            out.status.code(),
+            stderr_log.trim()
+        ));
     }
     info!("[{bin}] 完成 ({elapsed:.1}s)");
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
