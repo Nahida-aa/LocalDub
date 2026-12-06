@@ -422,13 +422,26 @@ where
                 Ok(missing) if missing.is_empty() => return Ok(merged),
                 Ok(missing) => {
                     // 明确列出缺失序号（不回传已收到的全部内容），让模型只补这些。
-                    let list: Vec<String> = missing.iter().map(u32::to_string).collect();
-                    let feedback = format!(
-                        "已收到 {} 项，还缺 {} 项：{}。请只返回这些序号的译文，使用相同的数字 key，不要重复已收到的。",
-                        accumulated.len(),
-                        missing.len(),
-                        list.join(", ")
-                    );
+                    // 一次只要求 30 个：降低单次输出被截断的概率。
+                    const MAX_ITEMS_PER_TURN: usize = 30;
+                    let this_turn: Vec<u32> = missing
+                        .iter()
+                        .take(MAX_ITEMS_PER_TURN)
+                        .copied()
+                        .collect();
+                    let list: Vec<String> = this_turn.iter().map(u32::to_string).collect();
+                    let rest = missing.len().saturating_sub(this_turn.len());
+                    let feedback = if rest > 0 {
+                        format!(
+                            "已收到 {} 项，还缺 {} 项。本轮请只返回这 {} 个序号：{}（剩余 {} 项后续轮次再补）。使用相同的数字 key，不要重复已收到的。",
+                            accumulated.len(), missing.len(), this_turn.len(), list.join(", "), rest
+                        )
+                    } else {
+                        format!(
+                            "已收到 {} 项，还缺 {} 项：{}。请只返回这些序号的译文，使用相同的数字 key，不要重复已收到的。",
+                            accumulated.len(), missing.len(), list.join(", ")
+                        )
+                    };
                     tracing::info!(target: "llm", tool = handler.name(), turn,
                         "部分结果：已收到 {} 项，缺 {} 项", accumulated.len(), missing.len());
                     messages.push(ChatMessage::user(feedback));

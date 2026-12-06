@@ -115,12 +115,15 @@ pub async fn translate_batch(
     model: &str,
     failure_log: Option<&std::path::Path>,
 ) -> Result<Vec<String>, TranslateBatchError> {
-    let numbered: String = batch
-        .iter()
-        .enumerate()
-        .map(|(i, t)| format!("{}. {}", i + 1, t))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut numbered: String = String::from("每次最多提交 30 句，剩余的在后续轮次按反馈补齐。\n\n");
+    numbered.push_str(
+        &batch
+            .iter()
+            .enumerate()
+            .map(|(i, t)| format!("{}. {}", i + 1, t))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
 
     let opts = llm::ChatOptions {
         model: Some(model.to_string()),
