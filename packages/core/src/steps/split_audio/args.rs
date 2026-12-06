@@ -25,6 +25,10 @@ pub struct SplitAudioArgs {
     /// 段落切块后缘 padding (ms), 避免语音被截断
     #[serde(default = "default_end_pad_ms")]
     pub end_pad_ms: u32,
+    /// 开头合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）时与下一段合并，
+    /// 时间取并集、文本拼接、idx 重排。翻译只负责逐段翻译，合并在切音频前做。
+    #[serde(default = "default_true")]
+    pub merge_adjacent_segments: bool,
     /// 人声文件路径, 调试使用（作为 [`crate::steps::split_audio::SplitAudioSourcePath::Custom]）
     pub vocals_file_path: Option<String>,
 }
@@ -35,6 +39,7 @@ impl Default for SplitAudioArgs {
             vad_align: false,
             start_pad_ms: default_start_pad_ms(),
             end_pad_ms: default_end_pad_ms(),
+            merge_adjacent_segments: true,
             vocals_file_path: None,
         }
     }
@@ -59,6 +64,10 @@ fn default_start_pad_ms() -> u32 {
 
 fn default_end_pad_ms() -> u32 {
     300
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Phase 1 事实面：`step_split_audio` 的显式依赖清单（由装配层算好后注入）。

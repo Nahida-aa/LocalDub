@@ -25,10 +25,6 @@ pub struct TranslateArgs {
     /// 设为 false 跳过翻译, 直接使用原始识别文本
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// 合并相邻段（默认 true）：前段原文结尾无句尾标点（。！？.!?）时与下一段合并，
-    /// 时间取并集、文本拼接、idx 重排。让 ASR 在语义断点处的碎段不体现在最终字幕/TTS。
-    #[serde(default = "default_true")]
-    pub merge_adjacent_segments: bool,
 }
 
 fn default_provider() -> String {
@@ -45,7 +41,6 @@ impl Default for TranslateArgs {
             provider: default_provider(),
             model: None,
             enabled: true,
-            merge_adjacent_segments: true,
         }
     }
 }

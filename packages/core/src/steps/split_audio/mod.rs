@@ -42,6 +42,48 @@ impl SegmentBounds for TranslateSegment {
     }
 }
 
+/// 拼接两段文本：中间插空格，避免英文边界粘连。
+fn join_text(dst: &mut String, next: &str) {
+    if dst.is_empty() {
+        dst.push_str(next);
+    } else {
+        dst.push(' ');
+        dst.push_str(next);
+    }
+}
+
+/// 合并相邻段：前段原文结尾无句尾标点（。！？.!?）时与下一段合并。
+/// 逗号等句内标点不阻止合并；时间取并集、文本拼接、idx 重排为 1-based。
+fn merge_adjacent_segments(mut segs: Vec<TranslateSegment>) -> Vec<TranslateSegment> {
+    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    let mut out: Vec<TranslateSegment> = Vec::with_capacity(segs.len());
+    for seg in segs.drain(..) {
+        let can_merge = out.last().is_some_and(|prev| {
+            !prev
+                .text
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_some_and(|c| SENTENCE_END.contains(&c))
+                && seg.start_ms >= prev.start_ms
+        });
+        if can_merge {
+            let prev = out.last_mut().expect("checked above");
+            join_text(&mut prev.text, &seg.text);
+            if !seg.dst.is_empty() {
+                join_text(&mut prev.dst, &seg.dst);
+            }
+            prev.end_ms = prev.end_ms.max(seg.end_ms);
+        } else {
+            out.push(seg);
+        }
+    }
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
+}
+
 /// 入口 (镜像 TS `stepSplitAudio`)。
 /// 本步骤耗时在 0~2s, 对于流程中的步骤来说没有必要考虑 如何设计成 与 某些步骤并行
 ///
@@ -91,6 +133,13 @@ pub async fn step_split_audio(
     // 还把坏字段静默吞成 0。现在解析只在 `TranslateResult::read` 一处，
     // 字段缺失/类型不对在那里就会失败。
     let mut segments: Vec<TranslateSegment> = trans.segments.clone();
+
+    // 开头合并相邻碎段：翻译只负责逐段翻译，ASR 在语义断点切出的碎段在这里合并。
+    if args.merge_adjacent_segments {
+        segments = merge_adjacent_segments(segments);
+        tracing::info!(target: "split_audio", "合并相邻段后 {} 段（原 {} 段）",
+            segments.len(), trans.segments.len());
+    }
 
     // padSegments 得到真实切块时序
     let bounds = pad_segments(&segments, args.start_pad_ms, args.end_pad_ms);
