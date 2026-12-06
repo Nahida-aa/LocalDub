@@ -376,6 +376,17 @@ where
                 None => raw,
             };
 
+            // 归一化后打本轮解析出的 key 列表（数字 key 即句子序号），便于观察
+            // 模型一轮给了哪些句、是否只给了部分（tool loop 会在同上下文继续补）。
+            if let Some(obj) = input.as_object() {
+                let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+                keys.sort_unstable_by(|a, b| {
+                    a.parse::<u64>().unwrap_or(u64::MAX).cmp(&b.parse::<u64>().unwrap_or(u64::MAX))
+                });
+                tracing::info!(target: "llm", tool = handler.name(), turn,
+                    "归一化得到 {} 项 keys={:?}", keys.len(), keys);
+            }
+
             // ③ 工具执行（接收归一化后的 Input Value）
             match handler.handle(&input) {
                 Ok(output) => {
