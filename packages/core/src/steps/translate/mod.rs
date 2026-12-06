@@ -221,11 +221,10 @@ fn merge_adjacent_segments(mut segs: Vec<TranslateSegment>) -> Vec<TranslateSegm
         });
         if can_merge {
             let prev = out.last_mut().expect("checked above");
-            // 原文通常是英文，拼接要加空格；译文按脚本判断：含 CJK 不加，否则加空格。
+            // 统一加空格拼接，避免边界粘连；格式层可再做排版清理。
             join_text(&mut prev.text, &seg.text, true);
             if !seg.dst.is_empty() {
-                let cjk = seg.dst.chars().any(|c| c as u32 >= 0x4E00 && c as u32 <= 0x9FFF);
-                join_text(&mut prev.dst, &seg.dst, !cjk);
+                join_text(&mut prev.dst, &seg.dst, true);
             }
             prev.end_ms = prev.end_ms.max(seg.end_ms);
         } else {
