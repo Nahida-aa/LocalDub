@@ -313,38 +313,11 @@ pub async fn step_translate(sc: impl StepCtxView, deps: TranslateDeps) -> anyhow
             .join("translate")
             .join(format!("{}.normalize-failures.jsonl", target_lang));
 
-        // 阶段内续跑: 读已有 partial, 恢复已完成 batch 与已译句
-        let (mut completed, partial_segs) = partial::read_partial(&partial_path);
-        if !completed.is_empty() {
-            tracing::info!(
-                target: "translate",
-                "resume: {} 个 batch 已完成, 跳过 (共 {} batch)",
-                completed.len(),
-                total_batches
-            );
-        }
-
-        // 把 partial 中已完成 batch 的已译句回填到 dsts (缺失句 dst=None 仍待翻)
+        // 单批模式：旧 partial 的 batch_index 语义（按 BATCH_SIZE 分批）已失效，
+        // 不能据此判断"已完成"——否则会把旧 partial 的残缺结果直接当最终译文。
+        // 本次一律从头翻；partial 仍写，供本次失败诊断/分析用。
+        let mut completed: std::collections::HashSet<usize> = std::collections::HashSet::new();
         let mut dsts: Vec<Option<String>> = vec![None; texts.len()];
-        {
-            let mut by_batch: std::collections::HashMap<usize, Vec<&out::TranslatePartialSegment>> =
-                std::collections::HashMap::new();
-            for ps in partial_segs.iter() {
-                by_batch.entry(ps.batch_index).or_default().push(ps);
-            }
-            for (&bi, segs) in by_batch.iter() {
-                if !completed.contains(&bi) {
-                    continue;
-                }
-                let start = 0usize; // 单批模式：batch_index 恒为 0
-                for (k, ps) in segs.iter().enumerate() {
-                    let gi = start + k;
-                    if gi < dsts.len() && !ps.missing {
-                        dsts[gi] = Some(ps.dst.clone());
-                    }
-                }
-            }
-        }
 
         // 单批：一次传全部句子，让 tool loop 在同一上下文里累积部分结果。
         for (i, chunk) in std::iter::once(texts.as_slice()).enumerate() {
