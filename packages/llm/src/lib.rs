@@ -4,7 +4,7 @@
 //! 等 step 的 LLM 修正使用。参数来源为各 step 的 `LlmFixArgs` (llmModel / llmApiBase),
 //! 不依赖全局 env 单例 (与 Rust core 设计一致)。
 
-mod arguments_parse;
+pub mod arguments_parse;
 mod llm_fix_args;
 mod ocr_fix;
 #[cfg(test)]

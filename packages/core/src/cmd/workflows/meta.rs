@@ -103,8 +103,16 @@ pub async fn generate_meta(input: &crate::input::Input, video_dir: &str) -> anyh
     );
     let raw = llm::chat_completions(&prompt, &opts).await?;
 
-    let result: MetaResult = serde_json::from_str(&raw)
-        .with_context(|| format!("解析 LLM 输出为 JSON 失败: {}", truncate(&raw, 200)))?;
+    // LLM 常在字符串值里直接写裸换行（尤其 description 翻译），严格 JSON 解析会
+    // 报 "control character found"。先严格、失败后用 llm 的容错解析（转义裸控制
+    // 字符、修复非法反斜杠、必要时救援截断），再反序列化成 MetaResult。
+    let value = match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(v) => v,
+        Err(_) => llm::arguments_parse::parse_arguments_json(&raw)
+            .with_context(|| format!("解析 LLM 输出为 JSON 失败: {}", truncate(&raw, 200)))?,
+    };
+    let result: MetaResult = serde_json::from_value(value)
+        .with_context(|| format!("LLM 输出 JSON 字段不合法: {}", truncate(&raw, 200)))?;
 
     let md = assemble_meta_md(&result, info.as_ref());
 
@@ -280,6 +288,26 @@ mod tests {
         assert!(p.contains("视频简介（请完整翻译成中文）："));
         assert!(p.contains("Head to https://example.com for 10% off"));
         assert!(p.contains("00:00 你知道 TypeScript 是什么样的"));
+    }
+
+    #[test]
+    fn parses_llm_json_with_literal_newlines_in_strings() {
+        // LLM 常在 description_translation 里直接写裸换行，严格 JSON 会失败。
+        let raw = r#"{
+  "title_translation": "我通关了PVZ混合袋... 简直疯狂",
+  "description_translation": "击败这个Roguelike模组太有趣了！希望大家喜欢 :)
+- 音乐:
+* Color Your Night - Persona 3 Reload
+* Sunny Driftwood Shore - Mario & Luigi Dream Tea",
+  "chapters": [{"time": "00:00", "title": "开场", "summary": "介绍。"}]
+}"#;
+        let value = match serde_json::from_str::<serde_json::Value>(raw) {
+            Ok(v) => v,
+            Err(_) => llm::arguments_parse::parse_arguments_json(raw).unwrap(),
+        };
+        let result: MetaResult = serde_json::from_value(value).unwrap();
+        assert!(result.description_translation.contains("- 音乐:"));
+        assert!(result.description_translation.contains("Color Your Night"));
     }
 
     #[test]
