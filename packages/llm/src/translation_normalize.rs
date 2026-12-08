@@ -47,6 +47,17 @@ fn collect_candidates(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {
         serde_json::Value::String(s) => out.push(s.clone()),
         serde_json::Value::Object(obj) => {
+            // agnes 会把序号/译文拆成配对字段：
+            // {"parameter_name":"1","parameter_value":"译文"} → 组合成 {"1":"译文"}。
+            // 不组合的话递归只会拿到孤立的 "1" 和 "译文"，都被当成无序号文本而
+            // 因长度 != N 拒绝，导致 tool loop 空转耗尽轮次。
+            if let (Some(name), Some(val)) = (
+                obj.get("parameter_name").and_then(|v| v.as_str()),
+                obj.get("parameter_value").and_then(|v| v.as_str()),
+            ) {
+                let paired = serde_json::json!({ name: val });
+                if let Ok(s) = serde_json::to_string(&paired) { out.push(s); }
+            }
             // 对象里若有数字/尾数字 key，整个对象可能是译文 → 序列化为候选
             if obj.keys().any(|k| k.parse::<usize>().is_ok()
                 || k.chars().last().is_some_and(|c| c.is_ascii_digit())) {
@@ -217,6 +228,21 @@ mod tests {
         // 未知字段名 + 深层嵌套也能找到
         let nested = serde_json::json!({"meta":{"output":{"whatever":"{\"1\":\"译1\",\"2\":\"译2\"}"}}});
         assert!(check(nested, 2).is_ok());
+    }
+
+    #[test]
+    fn parameter_name_value_pair_is_recognized() {
+        // agnes 实测（日志）：序号与译文被拆成配对字段。
+        let args = serde_json::json!({
+            "parameter_name": "1",
+            "parameter_value": "我们的后端每天会往日志文件里写几百万行，某天早上，"
+        });
+        let r = check(args, 268).unwrap();
+        assert_eq!(
+            r.get("1").map(String::as_str),
+            Some("我们的后端每天会往日志文件里写几百万行，某天早上，")
+        );
+        // 部分结果（只给 1 句）应被接受——完整性由 missing_ids 在同上下文补。
     }
 
     #[test]
