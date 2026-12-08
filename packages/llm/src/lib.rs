@@ -277,7 +277,29 @@ pub async fn chat_with_tool_loop(
     opts: &ChatOptions,
     max_turns: usize,
 ) -> anyhow::Result<String> {
-    chat_with_tool_loop_inner(system, user, handler, opts, max_turns, |messages, opts| {
+    let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
+    chat_with_tool_loop_core(system, &mut messages, handler, opts, max_turns, |messages, opts| {
+        let opts = opts.clone();
+        let messages = messages.clone();
+        Box::pin(async move { chat_completions_messages(messages, &opts).await })
+    }).await
+}
+
+/// 在**外部提供的上下文**里跑 tool loop，交互历史保留在 `messages` 里供后续 loop 复用。
+///
+/// 用于"多个 tool loop 共享同一上下文、每个 loop 翻一批（如 30 句）"：
+/// 调用方先放好 system，每批再把 user 消息追加进来，loop 内部的 tool_calls / results /
+/// feedback 都会留在同一个 messages 里，后续批次能看到前面的问答（术语一致）。
+pub async fn chat_with_tool_loop_in_context(
+    system: &str,
+    messages: &mut Vec<ChatMessage>,
+    user: &str,
+    handler: &dyn ToolHandler,
+    opts: &ChatOptions,
+    max_turns: usize,
+) -> anyhow::Result<String> {
+    messages.push(ChatMessage::user(user));
+    chat_with_tool_loop_core(system, messages, handler, opts, max_turns, |messages, opts| {
         let opts = opts.clone();
         let messages = messages.clone();
         Box::pin(async move { chat_completions_messages(messages, &opts).await })
@@ -285,9 +307,9 @@ pub async fn chat_with_tool_loop(
 }
 
 /// tool loop 核心，发送函数可注入（测试时喂 fake provider）。
-async fn chat_with_tool_loop_inner<F>(
+async fn chat_with_tool_loop_core<F>(
     system: &str,
-    user: &str,
+    messages: &mut Vec<ChatMessage>,
     handler: &dyn ToolHandler,
     opts: &ChatOptions,
     max_turns: usize,
@@ -315,7 +337,6 @@ where
         "function": { "name": handler.name() }
     }));
 
-    let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
     // 多轮累积：模型一轮没答全时，已收到的部分保留在这里，同上下文继续补。
     let mut accumulated: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
 
@@ -421,6 +442,11 @@ where
             match handler.missing_ids(&merged) {
                 Ok(missing) if missing.is_empty() => return Ok(merged),
                 Ok(missing) => {
+                    // 质量不合格的译文（missing_ids 报出的已有 key）必须从累积里移除，
+                    // 否则旧值会一直占着位置，模型重翻的新值无法生效。
+                    for id in &missing {
+                        accumulated.remove(&id.to_string());
+                    }
                     // 明确列出缺失序号（不回传已收到的全部内容），让模型只补这些。
                     // 一次只要求 30 个：降低单次输出被截断的概率。
                     const MAX_ITEMS_PER_TURN: usize = 30;
@@ -623,21 +649,43 @@ impl TranslationInputNormalizer {
 /// 翻译场景的 ToolHandler：提供归一化钩子 + 透穿归一化后的 input。
 pub struct TranslationToolHandler {
     n: usize,
+    /// 目标语言：非 zh 时译文汉字占比 > 0.3 视为质量不合格（同上下文重翻）。
+    target_lang: String,
     normalizer: TranslationInputNormalizer,
 }
 
 impl TranslationToolHandler {
-    pub fn new(n: usize) -> Self {
-        Self::with_failure_log(n, None)
+    pub fn new(n: usize, target_lang: &str) -> Self {
+        Self::with_failure_log(n, target_lang, None)
     }
 
     /// `failure_log`：归一化失败时 append 诊断 JSONL 的路径（可选）。
-    pub fn with_failure_log(n: usize, failure_log: Option<std::path::PathBuf>) -> Self {
+    pub fn with_failure_log(
+        n: usize,
+        target_lang: &str,
+        failure_log: Option<std::path::PathBuf>,
+    ) -> Self {
         Self {
             n,
+            target_lang: target_lang.to_string(),
             normalizer: TranslationInputNormalizer { n, failure_log },
         }
     }
+}
+
+/// 译文质量校验：空句、或目标非中文时汉字占比超阈值 → 需重翻。
+fn translation_quality_bad(text: &str, target_lang: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return true;
+    }
+    if target_lang != "zh" {
+        let han = t.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count();
+        if han as f64 / t.chars().count() as f64 > 0.3 {
+            return true;
+        }
+    }
+    false
 }
 
 impl ToolHandler for TranslationToolHandler {
@@ -677,9 +725,17 @@ impl ToolHandler for TranslationToolHandler {
     fn missing_ids(&self, output: &str) -> Result<Vec<u32>, String> {
         let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(output)
             .map_err(|e| format!("累积结果不是 JSON 对象: {e}"))?;
-        // 只报缺失序号，不回传已收到的 171 项——否则模型看不出自己漏了哪些。
+        // 两类都当作"待补"：key 缺失，或已有译文但质量不合格（空句/汉字占比超标）。
+        // 后者会在 loop 反馈分支从 accumulated 里移除，模型重翻的新值才会生效——
+        // 质量收敛因此和缺句补译走同一条同上下文反馈路径，不再需要外层重试。
         Ok((1..=self.n as u32)
-            .filter(|i| !map.contains_key(&i.to_string()))
+            .filter(|i| {
+                let key = i.to_string();
+                match map.get(&key).and_then(|v| v.as_str()) {
+                    None => true,
+                    Some(text) => translation_quality_bad(text, &self.target_lang),
+                }
+            })
             .collect())
     }
 }

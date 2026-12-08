@@ -12,11 +12,10 @@
 
 use crate::steps::translate::parse_json_reply;
 
-/// 重试次数 (镜像 TS 的 3 次)。
-pub const MAX_ATTEMPTS: usize = 3;
+/// 每次 tool loop 翻译的句子数（一个 loop 30 句）。
+pub const BATCH_SIZE: usize = 30;
 
-/// tool loop 轮数上限：单批全篇时模型可能一轮只给部分句子，
-/// 由 loop 在同一上下文累积后继续补，给足够轮次（每轮约 50 句，12 轮可覆盖 600 句）。
+/// 单个 tool loop 的轮数上限：补缺 + 质量重翻在同一上下文里反馈收敛。
 const TOOL_LOOP_MAX_TURNS: usize = 12;
 
 /// 目标非中文时, 译文中汉字占比超过这个值即视为失败 (LLM 偷懒没翻译)。
@@ -101,11 +100,11 @@ fn describe_missing(
         .collect()
 }
 
-/// 批量翻译 (含 [`MAX_ATTEMPTS`] 轮外层重试), 返回与 `batch` 等长的译文。
+/// 批量翻译：按 [`BATCH_SIZE`] 分多个 tool loop，**共享同一个 messages 上下文**。
 ///
-/// 每轮：tool loop 让模型输出译文 → 归一化成 `{"1":...}` → 逐句质量校验。
-/// tool loop 内部负责"输出形状收敛"（归一化失败 feedback 回传重试），
-/// 外层负责"译文质量收敛"（含中文/空句在下一轮重来）。
+/// 每个 loop 翻一批（最多 30 句）；handler 的 `missing_ids` 把"没给"和"给了但质量
+/// 不合格（空句/汉字占比超标）"都当作待补，在同一上下文反馈重翻。后续批次能看到
+/// 前面批次的问答（术语一致），不再有 "batch attempt N" 这种外层重试日志。
 pub async fn translate_batch(
     batch: &[String],
     system: &str,
@@ -115,16 +114,6 @@ pub async fn translate_batch(
     model: &str,
     failure_log: Option<&std::path::Path>,
 ) -> Result<Vec<String>, TranslateBatchError> {
-    let mut numbered: String = String::from("每次最多提交 30 句，剩余的在后续轮次按反馈补齐。\n\n");
-    numbered.push_str(
-        &batch
-            .iter()
-            .enumerate()
-            .map(|(i, t)| format!("{}. {}", i + 1, t))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    );
-
     let opts = llm::ChatOptions {
         model: Some(model.to_string()),
         api_base: Some(api_base.to_string()),
@@ -135,83 +124,87 @@ pub async fn translate_batch(
         tools: None,
         tool_choice: None,
     };
-    let handler = llm::TranslationToolHandler::with_failure_log(
-        batch.len(),
-        failure_log.map(|p| p.to_path_buf()),
-    );
 
-    // filled[i] 为已成功翻译的句子 (None = 待翻译)
+    // 一个上下文贯穿所有批次：system + 各批次的 user/tool_calls/results/feedback。
+    let mut messages = vec![llm::ChatMessage::system(system)];
     let mut filled: Vec<Option<String>> = vec![None; batch.len()];
-    let mut batch_err = "未知原因 (LLM 未返回可用结果)".to_string();
     let mut reasons: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
 
-    for attempt in 0..MAX_ATTEMPTS {
-        reasons.clear();
+    for (chunk_no, chunk) in batch.chunks(BATCH_SIZE).enumerate() {
+        let base = chunk_no * BATCH_SIZE;
+        let numbered: String = chunk
+            .iter()
+            .enumerate()
+            .map(|(i, t)| format!("{}. {}", i + 1, t))
+            .collect::<Vec<_>>()
+            .join("\n");
 
-        // tool loop: 归一化成功即终止，返回标准 JSON 字符串 {"1":"译1",...}。
-        let tool_output = match llm::chat_with_tool_loop(
+        // 质量规则下沉到 handler：缺句与不合格句在同一上下文反馈重翻。
+        // 每批 handler 的 n 是本批长度，序号 1..n 对应批内偏移。
+        let handler = llm::TranslationToolHandler::with_failure_log(
+            chunk.len(),
+            target_lang,
+            failure_log.map(|p| p.to_path_buf()),
+        );
+
+        let out = llm::chat_with_tool_loop_in_context(
             system,
+            &mut messages,
             &numbered,
             &handler,
             &opts,
             TOOL_LOOP_MAX_TURNS,
-        ).await {
+        )
+        .await;
+
+        let tool_output = match out {
             Ok(out) => out,
             Err(e) => {
-                batch_err = format!("tool loop 失败: {e}");
-                tracing::warn!(target: "translate", "batch attempt {} 失败: {}", attempt + 1, batch_err);
-                continue;
+                let msg = format!("第 {} 批 tool loop 失败: {e}", chunk_no + 1);
+                let pending: Vec<usize> = (base..base + chunk.len())
+                    .filter(|&i| filled[i].is_none())
+                    .collect();
+                for &i in &pending { reasons.insert(i, msg.clone()); }
+                let detail = describe_missing(batch, &pending, &reasons, &msg, 60);
+                return Err(TranslateBatchError {
+                    message: detail.join("; "),
+                    filled,
+                });
             }
         };
 
-        // 归一化结果解析成序号→译文（handler 已保证是 {"1":...} 标准形态）。
         let parsed: serde_json::Value = match parse_json_reply(&tool_output) {
             Ok(v) => v,
             Err(e) => {
-                batch_err = format!("归一化结果解析失败: {e}; output={tool_output}");
-                tracing::warn!(target: "translate", "batch attempt {} 失败: {}", attempt + 1, batch_err);
-                continue;
+                let msg = format!("第 {} 批归一化结果解析失败: {e}", chunk_no + 1);
+                let pending: Vec<usize> = (base..base + chunk.len())
+                    .filter(|&i| filled[i].is_none())
+                    .collect();
+                let detail = describe_missing(batch, &pending, &reasons, &msg, 60);
+                return Err(TranslateBatchError {
+                    message: detail.join("; "),
+                    filled,
+                });
             }
         };
 
-        let mut still_pending: Vec<usize> = Vec::new();
-        for i in 0..batch.len() {
+        // 兜底质量校验（正常路径 handler 已保证；这里防规则不一致）。
+        for i in 0..chunk.len() {
             let key = (i + 1).to_string();
             let d = parsed.get(&key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
             match check_sentence(&d, i, target_lang) {
-                Ok(()) => {
-                    filled[i] = Some(d);
-                    reasons.remove(&i);
-                }
-                Err(reason) => {
-                    reasons.insert(i, reason);
-                    still_pending.push(i);
-                }
+                Ok(()) => filled[base + i] = Some(d),
+                Err(reason) => { reasons.insert(base + i, reason); }
             }
         }
-
-        if still_pending.is_empty() {
-            return Ok(filled.into_iter().map(|o| o.unwrap_or_default()).collect());
-        }
-
-        let pending_detail = still_pending.iter().map(|&i| i + 1).collect::<Vec<_>>();
-        tracing::warn!(
-            target: "translate",
-            "batch attempt {} 后仍有 {} 句未通过质量校验: {:?}",
-            attempt + 1,
-            still_pending.len(),
-            pending_detail
-        );
     }
 
-    // 重试耗尽仍有缺失: 返回携带已译部分的错误, 不兜底
     let pending: Vec<usize> = (0..batch.len()).filter(|&i| filled[i].is_none()).collect();
     if !pending.is_empty() {
-        let missing_detail = describe_missing(batch, &pending, &reasons, &batch_err, 60);
+        let missing_detail = describe_missing(batch, &pending, &reasons, "未通过质量校验或缺失", 60);
         return Err(TranslateBatchError {
             message: format!(
-                "批量翻译 {} 轮后仍缺失 {} 句 (期望 {}/{} 句, 期望语言 {}): {}",
-                MAX_ATTEMPTS,
+                "批量翻译仍缺失 {} 句 (期望 {}/{} 句, 期望语言 {}): {}",
                 pending.len(),
                 batch.len() - pending.len(),
                 batch.len(),
@@ -301,10 +294,11 @@ mod tests {
         );
     }
 
-    /// 常量是行为的一部分: 改了重试次数/占比阈值会改变翻译质量与耗时, 钉住防止误改。
+    /// 常量是行为的一部分: 改了轮数上限/占比阈值会改变翻译质量与耗时, 钉住防止误改。
     #[test]
     fn tuning_constants_are_pinned() {
-        assert_eq!(MAX_ATTEMPTS, 3);
+        assert_eq!(BATCH_SIZE, 30);
+        assert_eq!(TOOL_LOOP_MAX_TURNS, 12);
         assert_eq!(MAX_CHINESE_RATIO, 0.3);
     }
 }
