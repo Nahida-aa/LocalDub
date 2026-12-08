@@ -19,6 +19,13 @@ fn tool_completion(id: &str, arguments: &str) -> ChatCompletion {
     }
 }
 
+/// 带正文的 tool call 响应（模型可同时输出 content 与 tool_calls）。
+fn tool_completion_with_content(id: &str, arguments: &str, content: &str) -> ChatCompletion {
+    let mut c = tool_completion(id, arguments);
+    c.content = content.to_string();
+    c
+}
+
 /// 脚本化 fake：按调用次数依次返回预设响应，并记录每次请求的 messages。
 type SendFn<'a> = std::pin::Pin<
     Box<dyn std::future::Future<Output = anyhow::Result<ChatCompletion>> + Send + 'a>
@@ -72,6 +79,20 @@ where
 {
     let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
     chat_with_tool_loop_core(&mut messages, handler, opts, max_turns, send).await
+}
+
+/// 测试用包装：直接跑 core，messages 由外部传入（便于观测完整上下文）。
+async fn run_loop_with_fake<F>(
+    messages: &mut Vec<ChatMessage>,
+    handler: &dyn ToolHandler,
+    opts: &ChatOptions,
+    max_turns: usize,
+    send: F,
+) -> anyhow::Result<String>
+where
+    F: for<'a> Fn(&'a Vec<ChatMessage>, &'a ChatOptions) -> SendFn<'a>,
+{
+    chat_with_tool_loop_core(messages, handler, opts, max_turns, send).await
 }
 
 /// 测试用包装：共享外部 messages，每次 push 新 user（与生产 in_context 同形）。
@@ -180,6 +201,49 @@ async fn multiple_loops_share_one_context_each_with_own_user_prompt() {
     assert!(round2.iter().any(|m| m.role == "user" && m.content.as_deref() == Some("batch1")));
     assert!(round2.iter().any(|m| m.role == "user" && m.content.as_deref() == Some("batch2")));
     assert!(round2.iter().any(|m| m.role == "tool" && m.tool_call_id.as_deref() == Some("c1")));
+}
+
+#[tokio::test]
+async fn every_ai_and_tool_response_enters_context() {
+    // 第 1 轮：带正文 + tool call，但只给 1 句（n=2 → 缺第 2 句，继续）。
+    // 第 2 轮：补齐。结束后 messages 里应保留第 1 轮的 AI 响应和工具响应。
+    let (fake, _) = scripted_fake(vec![
+        tool_completion_with_content("c1", r#"{"1":"译1"}"#, "思考中"),
+        tool_completion("c2", r#"{"2":"译2"}"#),
+    ]);
+    let mut messages = vec![ChatMessage::system("sys"), ChatMessage::user("1. 原文1\n2. 原文2")];
+    let handler = TranslationToolHandler::new(2, "zh");
+    let out = run_loop_with_fake(&mut messages, &handler, &opts(), 4, &fake).await.unwrap();
+    assert_eq!(out, r#"{"1":"译1","2":"译2"}"#);
+
+    // assistant 消息同时带完整 tool_calls（name/arguments/id）和正文
+    assert!(messages.iter().any(|m| {
+        m.role == "assistant"
+            && m.tool_calls.is_some()
+            && m.content.as_deref() == Some("思考中")
+    }), "AI 响应（正文+tool_calls）应进上下文");
+    // 每条 tool result 带完整 call id
+    assert!(messages.iter().any(|m| {
+        m.role == "tool" && m.tool_call_id.as_deref() == Some("c1")
+    }), "工具响应应进上下文");
+}
+
+#[tokio::test]
+async fn pure_text_response_enters_context() {
+    // 模型直接回正文（无 tool call）= 最终答复；返回前正文也要留在 messages 里。
+    let text = ChatCompletion {
+        content: "直接答复".into(),
+        finish_reason: Some("stop".into()),
+        tool_calls: vec![],
+    };
+    let (fake, _) = scripted_fake(vec![text]);
+    let mut messages = vec![ChatMessage::system("sys"), ChatMessage::user("hi")];
+    let handler = TranslationToolHandler::new(2, "zh");
+    let out = run_loop_with_fake(&mut messages, &handler, &opts(), 3, &fake).await.unwrap();
+    assert_eq!(out, "直接答复");
+    assert!(messages.iter().any(|m| {
+        m.role == "assistant" && m.content.as_deref() == Some("直接答复")
+    }), "纯正文 AI 响应也应进上下文");
 }
 
 #[tokio::test]

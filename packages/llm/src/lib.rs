@@ -126,9 +126,9 @@ impl ChatMessage {
     pub fn assistant(text: impl Into<String>) -> Self {
         Self { role: "assistant".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None }
     }
-    /// assistant 发起工具调用（content 可为 None）。
-    pub fn assistant_tool_calls(calls: Vec<serde_json::Value>) -> Self {
-        Self { role: "assistant".into(), content: None, tool_calls: Some(calls), tool_call_id: None }
+    /// assistant 发起工具调用，可同时带模型输出的正文（content）。
+    pub fn assistant_tool_calls(calls: Vec<serde_json::Value>, content: Option<String>) -> Self {
+        Self { role: "assistant".into(), content, tool_calls: Some(calls), tool_call_id: None }
     }
     /// 工具结果回传。
     pub fn tool(call_id: impl Into<String>, content: impl Into<String>) -> Self {
@@ -323,11 +323,14 @@ where
     for turn in 0..max_turns {
         let completion = send(&messages, &opts).await?;
         if completion.tool_calls.is_empty() {
-            // 模型没调 tool：若有正文就当最终答复，否则继续（最多 max_turns）。
-            if !completion.content.is_empty() {
-                return Ok(completion.content);
+            // 每个 AI 响应都进上下文：有正文即为最终答复，也要先留在 messages 里。
+            let content = completion.content.clone();
+            if !content.is_empty() {
+                messages.push(ChatMessage::assistant(&content));
+                return Ok(content);
             }
-            messages.push(ChatMessage::assistant("(no tool call)"));
+            // 无正文也没调 tool：真实响应就是空串，照原样入上下文，不写占位符。
+            messages.push(ChatMessage::assistant(""));
             continue;
         }
 
@@ -402,8 +405,14 @@ where
             }
         }
 
-        // 回填 assistant(tool_calls) + 每条 tool result，让模型看到自己做了什么。
-        messages.push(ChatMessage::assistant_tool_calls(assistant_calls));
+        // 回填 assistant(tool_calls) + 每条 tool result：完整的 AI 响应与工具响应
+        // 都进上下文（含模型同时输出的 content、每个 call 的 name/arguments/id）。
+        let assistant_content = if completion.content.is_empty() {
+            None
+        } else {
+            Some(completion.content.clone())
+        };
+        messages.push(ChatMessage::assistant_tool_calls(assistant_calls, assistant_content));
         for (id, content) in results {
             messages.push(ChatMessage::tool(id, content));
         }
