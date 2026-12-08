@@ -278,7 +278,7 @@ pub async fn chat_with_tool_loop(
     max_turns: usize,
 ) -> anyhow::Result<String> {
     let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
-    chat_with_tool_loop_core(system, &mut messages, handler, opts, max_turns, |messages, opts| {
+    chat_with_tool_loop_core(&mut messages, handler, opts, max_turns, |messages, opts| {
         let opts = opts.clone();
         let messages = messages.clone();
         Box::pin(async move { chat_completions_messages(messages, &opts).await })
@@ -291,7 +291,6 @@ pub async fn chat_with_tool_loop(
 /// 调用方先放好 system，每批再把 user 消息追加进来，loop 内部的 tool_calls / results /
 /// feedback 都会留在同一个 messages 里，后续批次能看到前面的问答（术语一致）。
 pub async fn chat_with_tool_loop_in_context(
-    system: &str,
     messages: &mut Vec<ChatMessage>,
     user: &str,
     handler: &dyn ToolHandler,
@@ -299,7 +298,7 @@ pub async fn chat_with_tool_loop_in_context(
     max_turns: usize,
 ) -> anyhow::Result<String> {
     messages.push(ChatMessage::user(user));
-    chat_with_tool_loop_core(system, messages, handler, opts, max_turns, |messages, opts| {
+    chat_with_tool_loop_core(messages, handler, opts, max_turns, |messages, opts| {
         let opts = opts.clone();
         let messages = messages.clone();
         Box::pin(async move { chat_completions_messages(messages, &opts).await })
@@ -308,7 +307,6 @@ pub async fn chat_with_tool_loop_in_context(
 
 /// tool loop 核心，发送函数可注入（测试时喂 fake provider）。
 async fn chat_with_tool_loop_core<F>(
-    system: &str,
     messages: &mut Vec<ChatMessage>,
     handler: &dyn ToolHandler,
     opts: &ChatOptions,
@@ -330,7 +328,8 @@ where
         }
     });
     let mut opts = opts.clone();
-    opts.system_prompt = system.to_string();
+    // 注意：system 消息由调用方放进 messages（只一次），此处不重复注入。
+    // send_chat_request 也不读 opts.system_prompt，设置它没有意义。
     opts.tools = Some(vec![tool_def]);
     opts.tool_choice = Some(serde_json::json!({
         "type": "function",

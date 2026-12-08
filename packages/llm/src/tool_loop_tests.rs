@@ -71,12 +71,11 @@ where
     F: for<'a> Fn(&'a Vec<ChatMessage>, &'a ChatOptions) -> SendFn<'a>,
 {
     let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
-    chat_with_tool_loop_core(system, &mut messages, handler, opts, max_turns, send).await
+    chat_with_tool_loop_core(&mut messages, handler, opts, max_turns, send).await
 }
 
 /// 测试用包装：共享外部 messages，每次 push 新 user（与生产 in_context 同形）。
 async fn chat_in_context_inner<F>(
-    system: &str,
     messages: &mut Vec<ChatMessage>,
     user: &str,
     handler: &dyn ToolHandler,
@@ -88,7 +87,7 @@ where
     F: for<'a> Fn(&'a Vec<ChatMessage>, &'a ChatOptions) -> SendFn<'a>,
 {
     messages.push(ChatMessage::user(user));
-    chat_with_tool_loop_core(system, messages, handler, opts, max_turns, send).await
+    chat_with_tool_loop_core(messages, handler, opts, max_turns, send).await
 }
 
 #[tokio::test]
@@ -166,10 +165,10 @@ async fn multiple_loops_share_one_context_each_with_own_user_prompt() {
     ]);
     let mut messages = vec![ChatMessage::system("sys")];
     let out1 = chat_in_context_inner(
-        "sys", &mut messages, "batch1", &TranslationToolHandler::new(2, "zh"), &opts(), 3, &fake,
+        &mut messages, "batch1", &TranslationToolHandler::new(2, "zh"), &opts(), 3, &fake,
     ).await.unwrap();
     let out2 = chat_in_context_inner(
-        "sys", &mut messages, "batch2", &TranslationToolHandler::new(2, "zh"), &opts(), 3, &fake,
+        &mut messages, "batch2", &TranslationToolHandler::new(2, "zh"), &opts(), 3, &fake,
     ).await.unwrap();
     assert_eq!(out1, r#"{"1":"译1","2":"译2"}"#);
     assert_eq!(out2, r#"{"1":"译3","2":"译4"}"#);

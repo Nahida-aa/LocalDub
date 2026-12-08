@@ -148,7 +148,6 @@ pub async fn translate_batch(
         );
 
         let out = llm::chat_with_tool_loop_in_context(
-            system,
             &mut messages,
             &numbered,
             &handler,
