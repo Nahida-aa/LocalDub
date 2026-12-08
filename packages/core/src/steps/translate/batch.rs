@@ -147,9 +147,10 @@ pub async fn translate_batch(
             failure_log.map(|p| p.to_path_buf()),
         );
 
-        let out = llm::chat_with_tool_loop_in_context(
+        // 每批一条新 user 提示词放进共享上下文；system 只在上面放了一次。
+        messages.push(llm::ChatMessage::user(&numbered));
+        let out = llm::run_tool_loop(
             &mut messages,
-            &numbered,
             &handler,
             &opts,
             TOOL_LOOP_MAX_TURNS,

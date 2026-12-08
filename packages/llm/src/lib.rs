@@ -265,39 +265,20 @@ pub trait ToolHandler: Send + Sync {
     }
 }
 
-/// 自己实现的 tool loop：驱动「模型调 tool → handler 处理 → 结果/feedback 回传」，
-/// 直到 handler 成功（终止）或 max_turns 用尽。
+/// Tool loop：由用户提示词触发的 agent 自动调用 tool 的循环。
+///
+/// **只接收上下文 `messages`**——没有 system 参数，也不接收 user 文本。调用方负责
+/// 把 system（一次）和当前批的 user 提示词放进 messages；loop 内部靠工具结果自动
+/// 循环（归一化 → 累积 → feedback 重翻），交互历史留在同一个 messages 里供后续复用。
 ///
 /// 比框架 output tool 模式的优势：handler 可做自定义归一化/校验（如把 agnes 自造结构
 /// 解析成目标格式），不被框架内置的 schema 校验绑死。
-pub async fn chat_with_tool_loop(
-    system: &str,
-    user: &str,
-    handler: &dyn ToolHandler,
-    opts: &ChatOptions,
-    max_turns: usize,
-) -> anyhow::Result<String> {
-    let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
-    chat_with_tool_loop_core(&mut messages, handler, opts, max_turns, |messages, opts| {
-        let opts = opts.clone();
-        let messages = messages.clone();
-        Box::pin(async move { chat_completions_messages(messages, &opts).await })
-    }).await
-}
-
-/// 在**外部提供的上下文**里跑 tool loop，交互历史保留在 `messages` 里供后续 loop 复用。
-///
-/// 用于"多个 tool loop 共享同一上下文、每个 loop 翻一批（如 30 句）"：
-/// 调用方先放好 system，每批再把 user 消息追加进来，loop 内部的 tool_calls / results /
-/// feedback 都会留在同一个 messages 里，后续批次能看到前面的问答（术语一致）。
-pub async fn chat_with_tool_loop_in_context(
+pub async fn run_tool_loop(
     messages: &mut Vec<ChatMessage>,
-    user: &str,
     handler: &dyn ToolHandler,
     opts: &ChatOptions,
     max_turns: usize,
 ) -> anyhow::Result<String> {
-    messages.push(ChatMessage::user(user));
     chat_with_tool_loop_core(messages, handler, opts, max_turns, |messages, opts| {
         let opts = opts.clone();
         let messages = messages.clone();
