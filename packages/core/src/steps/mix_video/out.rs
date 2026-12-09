@@ -54,7 +54,7 @@ impl MixVideoOutput {
 /// 与 [`MixVideoOutput::read`] 的区别：这条不读盘、也不要求 mix_video 跑过，
 /// 任何时刻对任何任务都能算出「按当前 input 会烧到哪」。代价是它回答的是
 /// 「按现在的配置」而非「当时真的烧在哪」——任务跑到一半改 input 时两者会分叉。
-pub fn final_video_path(video_dir: &str, input: &Input) -> PathBuf {
+pub fn final_video_path(video_dir: &str, input: &Input, lang: &str) -> PathBuf {
     let video_id = video_id(video_dir).unwrap_or_default();
     PathBuf::from(video_dir)
         .join("mix_video")
@@ -65,5 +65,5 @@ pub fn final_video_path(video_dir: &str, input: &Input) -> PathBuf {
                 .unwrap_or("asr"),
             !input.steps.translate.enabled,
         ))
-        .join(format!("{video_id}.mp4"))
+        .join(format!("{video_id}.{lang}.mp4"))
 }

@@ -56,7 +56,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
     let final_dir_name = final_video_dir(output_mode.as_str(), subtitle_source, no_translate);
     let final_video_dir = mix_video.join(&final_dir_name);
     ensure_dir(&final_video_dir)?;
-    let final_video = final_video_dir.join(format!("{video_id}.mp4"));
+    let final_video = final_video_dir.join(format!("{video_id}.{target_lang}.mp4"));
 
     // 对齐 → ffmpeg ass Alignment 数值
     let alignment = cfg.alignment.unwrap_or(Alignment::BottomCenter);
@@ -211,7 +211,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
 
             // dub 模式额外渲染「原音轨 + 烧录字幕」版本（用户可选，代价多一次完整渲染）。
             if cfg.with_only_subtitle {
-                let only_subtitle = final_video_dir.join(format!("{video_id}.only-subtitle.mp4"));
+                let only_subtitle = final_video_dir.join(format!("{video_id}.{target_lang}.only-subtitle.mp4"));
                 let mut args: Vec<String> = vec![
                     "-i".into(),
                     video_file_path.clone(),
