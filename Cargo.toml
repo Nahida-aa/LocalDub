@@ -29,7 +29,7 @@ server = { path = "packages/server" }
 time = { path = "packages/time" }
 # rev 而非 tag：v0.1.2 的 voxcpm-cloud 用 sync gradio API（内部 block_on），
 # 在引擎 async DAG 里会嵌套 runtime panic；12ce2c7 改为 async API。
-voxcpm-cloud = { git = "https://github.com/Nahida-aa/vox-lab", rev = "eee69a630acfa47ddcfe91f92f1ef63e307b9070" }
+voxcpm-cloud = { git = "https://github.com/Nahida-aa/vox-lab", rev = "e4c0caafe4680939edd56ab1dc0352ee3ff61ccf" }
 # aa-workflow 耐久执行引擎（独立 repo，TanStack Workflow core engine 层的 Rust 对刻，
 # 内核「代码即 DAG」）。当前实验性引入：integration/workflow 整体暂停编译，
 # 依赖为恢复预留。rev 收敛在此处单处维护，packages/core 只 `.workspace = true` 引用。

@@ -5979,7 +5979,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vox-core"
 version = "0.1.0"
-source = "git+https://github.com/Nahida-aa/vox-lab?rev=eee69a630acfa47ddcfe91f92f1ef63e307b9070#eee69a630acfa47ddcfe91f92f1ef63e307b9070"
+source = "git+https://github.com/Nahida-aa/vox-lab?rev=e4c0caafe4680939edd56ab1dc0352ee3ff61ccf#e4c0caafe4680939edd56ab1dc0352ee3ff61ccf"
 dependencies = [
  "anyhow",
  "reqwest 0.12.28",
@@ -5990,7 +5990,7 @@ dependencies = [
 [[package]]
 name = "voxcpm-cloud"
 version = "0.1.0"
-source = "git+https://github.com/Nahida-aa/vox-lab?rev=eee69a630acfa47ddcfe91f92f1ef63e307b9070#eee69a630acfa47ddcfe91f92f1ef63e307b9070"
+source = "git+https://github.com/Nahida-aa/vox-lab?rev=e4c0caafe4680939edd56ab1dc0352ee3ff61ccf#e4c0caafe4680939edd56ab1dc0352ee3ff61ccf"
 dependencies = [
  "anyhow",
  "gradio",

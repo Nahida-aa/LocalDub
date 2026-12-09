@@ -57,6 +57,10 @@ pub struct TtsArgs {
     /// 避免英文原文把中文译文的发音带偏（听到大量英文）。仅 cloud 运行时生效。
     #[serde(default)]
     pub use_prompt_text: bool,
+    /// VoxCPM 生成 seed。None = 每段随机（音色会逐段漂移）；设固定整数则所有段
+    /// 共用同一 seed，单人教程可显著减少音色不一致。仅 cloud 运行时生效。
+    #[serde(default = "default_seed")]
+    pub seed: Option<i64>,
 }
 
 impl Default for TtsArgs {
@@ -69,6 +73,7 @@ impl Default for TtsArgs {
             ref_audio_x2: false,
             cfg_value: default_cfg_value(),
             use_prompt_text: false,
+            seed: default_seed(),
         }
     }
 }
@@ -94,6 +99,12 @@ fn default_device() -> TtsDevice {
 
 fn default_cfg_value() -> f64 {
     2.0
+}
+
+/// 默认固定 seed：单人教程里避免每段随机 seed 导致音色漂移。
+/// 需要随机性时显式设 `"seed": null`。
+fn default_seed() -> Option<i64> {
+    Some(42)
 }
 
 /// tts 步骤的输入契约（**依赖清单**）：本步**消费**的路径。
