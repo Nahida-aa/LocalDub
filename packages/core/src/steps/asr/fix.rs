@@ -302,7 +302,8 @@ fn segments_to_prompt(segments: &[crate::steps::asr::out::AsrSegment]) -> String
 
 /// 构造 asr 修正系统提示 (镜像 TS `buildAsrFixSystemPrompt`)。
 fn build_asr_fix_system_prompt(lang: &str, domain_hint: Option<&str>) -> String {
-    let mut prompt = "你是一个 ASR 纠错助手。修正中文转录文本中的错别字。\n\
+    let mut prompt = format!(
+        "你是一个 ASR 纠错助手。修正{lang}转录文本中的错别字，并给语义完整的句子补上句尾标点。\n\
 \n\
 输入包含两部分：\n\
 1. \"全文上下文\" — 完整对话，帮助理解语境\n\
@@ -310,23 +311,26 @@ fn build_asr_fix_system_prompt(lang: &str, domain_hint: Option<&str>) -> String 
 \n\
 规则：\n\
 1. 先参考全文上下文理解语境，再逐条修正\n\
-2. 保持行号不变\n\
-3. 只修改文字错误，不改标点\n\
-4. 保持行数完全一致\n\
-5. 不要添加解释或额外内容\n\
-6. 没有错误的行保持原样\n\
-7. 注意：中文 ASR 常见同音/近音字错误，根据上下文判断正确用词"
-        .to_string();
+2. 保持行号不变，行数完全一致，不合并也不拆分行\n\
+3. 修正错别字；{PUNCTUATION_RULE}\n\
+4. 只输出修正后的文本，不要解释、编号或额外内容\n\
+5. 没有错误的行保持原样（包括标点）\n\
+6. 注意：中文 ASR 常见同音/近音字错误，根据上下文判断正确用词。英文注意专有名词与缩写。"
+    );
     if let Some(h) = domain_hint {
         prompt.push_str(&format!("\n\n领域提示：{h}"));
     }
-    let _ = lang;
     prompt
 }
 
+/// 标点规则：完整句补句尾标点，半句不补。合并逻辑靠这个信号区分句子边界。
+const PUNCTUATION_RULE: &str = "给语义完整的句子补上句尾标点（中文 。！？ / 英文 .!?）；\
+如果这一行是未说完的半句（以连词或介词结尾，如 and/but/because/if/when/that/which/in/of/to，\
+或中文的 因为/如果/虽然/但是/的/地/得/和/与），不要补标点。";
+
 #[cfg(test)]
 mod tests {
-    use super::{merge_adjacent_segments, split_on_sentence_end};
+    use super::{build_asr_fix_system_prompt, merge_adjacent_segments, split_on_sentence_end};
 
     fn seg(text: &str, start_ms: u32, end_ms: u32) -> subtitle::SubtitleSegment {
         subtitle::SubtitleSegment {
@@ -367,6 +371,17 @@ mod tests {
         for (i, s) in out.iter().enumerate() {
             assert_eq!(s.idx, (i + 1) as u32);
         }
+    }
+
+    #[test]
+    fn fix_prompt_asks_for_sentence_end_punctuation_and_uses_lang() {
+        let prompt = build_asr_fix_system_prompt("英语", None);
+        assert!(prompt.contains("英语转录文本"), "语言标签应进入提示词");
+        assert!(prompt.contains("语义完整的句子补上句尾标点"));
+        assert!(prompt.contains("半句"), "应明确半句不补标点");
+        assert!(prompt.contains("不合并也不拆分行"), "行数必须与时间轴绑定");
+        let with_hint = build_asr_fix_system_prompt("英语", Some("AI 编程"));
+        assert!(with_hint.contains("AI 编程"));
     }
 
     #[test]
