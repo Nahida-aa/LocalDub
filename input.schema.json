@@ -1574,7 +1574,7 @@
         },
         {
           "const": "generate_meta",
-          "description": " 从 mix_video/zh.srt 生成 meta（需要 steps.meta + llm_providers）。"
+          "description": " 从 mix_video/{lang}/subtitle.srt 生成 meta（需要 steps.meta + llm_providers）。"
         }
       ],
       "title": "VideoAction",
@@ -2209,7 +2209,7 @@
         },
         "with_generate_meta": {
           "type": "boolean",
-          "description": " mix_video 成功后自动生成 `mix_video/meta.md`（默认 false）。\n 复用 `video_action generate_meta` 的逻辑（LLM 按字幕生成标题译文+章节摘要+简介译文）。\n best-effort：失败只告警，不影响 mix_video 步骤成功状态。"
+          "description": " mix_video 成功后自动生成 `mix_video/{lang}/meta.{lang}.md`（默认 false）。\n 复用 `video_action generate_meta` 的逻辑（LLM 按字幕生成标题译文+章节摘要+简介译文）。\n best-effort：失败只告警，不影响 mix_video 步骤成功状态。"
         }
       },
       "required": [
@@ -2948,7 +2948,7 @@
         },
         "with_generate_meta": {
           "type": "boolean",
-          "description": " mix_video 成功后自动生成 `mix_video/meta.md`（默认 false）。\n 复用 `video_action generate_meta` 的逻辑（LLM 按字幕生成标题译文+章节摘要+简介译文）。\n best-effort：失败只告警，不影响 mix_video 步骤成功状态。"
+          "description": " mix_video 成功后自动生成 `mix_video/{lang}/meta.{lang}.md`（默认 false）。\n 复用 `video_action generate_meta` 的逻辑（LLM 按字幕生成标题译文+章节摘要+简介译文）。\n best-effort：失败只告警，不影响 mix_video 步骤成功状态。"
         }
       },
       "title": "MixVideoArgs_Deserialize",

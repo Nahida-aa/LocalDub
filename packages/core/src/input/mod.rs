@@ -103,7 +103,7 @@ pub enum VideoAction {
     Status,
     /// 打印 view.json / input.json / 各 <step>/state.json 三份状态。
     GetWorkflowCtx,
-    /// 从 mix_video/zh.srt 生成 meta（需要 steps.meta + llm_providers）。
+    /// 从 mix_video/{lang}/subtitle.srt 生成 meta（需要 steps.meta + llm_providers）。
     GenerateMeta,
 }
 

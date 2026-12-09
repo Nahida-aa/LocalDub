@@ -1,11 +1,11 @@
-//! generate_meta 命令: 用 LLM 从 `mix_video/{target_lang}.srt` 生成 `mix_video/meta.{lang}.md`。
+//! generate_meta 命令: 用 LLM 从 `mix_video/{lang}/subtitle.srt` 生成 `mix_video/{lang}/meta.{lang}.md`。
 //!
 //! 目标语言取 translate 落定的事实（`LangPath::from_video_dir`），不写死 zh。
 //! 独立 workflow action, 必要参数 `video_dir`。数据源:
-//! - 字幕: `{video_dir}/mix_video/{lang}.srt` (SRT, 含时间戳)
+//! - 字幕: `{video_dir}/mix_video/{lang}/subtitle.srt` (SRT, 含时间戳)
 //! - 视频元数据: `{video_dir}/ytdlp_info.json` (yt-dlp --dump-json, 有 title/uploader/description 等)
 //!
-//! LLM 输出直接写 markdown 到 `mix_video/meta.{lang}.md`。
+//! LLM 输出直接写 markdown 到 `mix_video/{lang}/meta.{lang}.md`。
 
 use std::path::Path;
 
@@ -60,7 +60,7 @@ struct YtDlpInfo {
     description: Option<String>,
 }
 
-/// 生成 `{video_dir}/mix_video/meta.{target_lang}.md`。
+/// 生成 `{video_dir}/mix_video/{lang}/meta.{lang}.md`。
 ///
 /// 字幕取 translate 落定的目标语言 `{target_lang}.srt`（不写死 zh）；
 /// LLM 输出结构化 (title_translation + description_translation + chapters)，
@@ -69,7 +69,8 @@ pub async fn generate_meta(input: &crate::input::Input, video_dir: &str) -> anyh
     let lang_path = crate::steps::utils::paths::translate::LangPath::from_video_dir(video_dir)
         .map_err(anyhow::Error::msg)?;
     let lang = lang_path.lang();
-    let srt_path = format!("{video_dir}/mix_video/{lang}.srt");
+    let lang_dir = format!("{video_dir}/mix_video/{lang}");
+    let srt_path = format!("{lang_dir}/subtitle.srt");
     let segs = SubtitleSegments::read_srt(Path::new(&srt_path))
         .with_context(|| format!("读取字幕失败 (generate_meta 需要 {srt_path})"))?;
     if segs.is_empty() {
@@ -122,7 +123,7 @@ pub async fn generate_meta(input: &crate::input::Input, video_dir: &str) -> anyh
 
     let md = assemble_meta_md(&result, info.as_ref());
 
-    let meta_path = format!("{video_dir}/mix_video/meta.{lang}.md");
+    let meta_path = format!("{lang_dir}/meta.{lang}.md");
     if let Some(parent) = Path::new(&meta_path).parent() {
         ensure_dir(parent).with_context(|| format!("创建目录失败: {parent:?}"))?;
     }

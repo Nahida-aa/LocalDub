@@ -107,7 +107,7 @@ pub struct MixVideoArgs {
     /// 原文取 mix_audio/timings.json 的 source text，时序与译文一致。
     #[serde(default)]
     pub with_source_subtitle: bool,
-    /// mix_video 成功后自动生成 `mix_video/meta.md`（默认 false）。
+    /// mix_video 成功后自动生成 `mix_video/{lang}/meta.{lang}.md`（默认 false）。
     /// 复用 `video_action generate_meta` 的逻辑（LLM 按字幕生成标题译文+章节摘要+简介译文）。
     /// best-effort：失败只告警，不影响 mix_video 步骤成功状态。
     #[serde(default)]

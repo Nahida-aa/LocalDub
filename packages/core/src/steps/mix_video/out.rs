@@ -58,6 +58,7 @@ pub fn final_video_path(video_dir: &str, input: &Input, lang: &str) -> PathBuf {
     let video_id = video_id(video_dir).unwrap_or_default();
     PathBuf::from(video_dir)
         .join("mix_video")
+        .join(lang)
         .join(final_video_dir(
             OutputMode::from_input(input).as_str(),
             SubtitleSource::from_input(input)

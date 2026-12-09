@@ -50,11 +50,15 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
     // `resolve_language` 是现算，推断逻辑一变就会与产物不一致。
     let target_lang = deps.target_lang.clone();
 
+    // 语言子目录：out.json/state.json 仍在 mix_video/ 顶层，其余产物都进这里。
+    let lang_dir = mix_video.join(&target_lang);
+    ensure_dir(&lang_dir)?;
+
     let subtitle_source = input.workflow.subtitle_source.as_str();
     let no_translate = !input.steps.translate.enabled;
 
     let final_dir_name = final_video_dir(output_mode.as_str(), subtitle_source, no_translate);
-    let final_video_dir = mix_video.join(&final_dir_name);
+    let final_video_dir = lang_dir.join(&final_dir_name);
     ensure_dir(&final_video_dir)?;
     let final_video = final_video_dir.join(format!("{video_id}.{target_lang}.mp4"));
 
@@ -62,7 +66,8 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
     let alignment = cfg.alignment.unwrap_or(Alignment::BottomCenter);
     let alignment_num = args::alignment_to_ffmpeg(alignment);
 
-    let sub_path = mix_video.join(format!("{target_lang}.srt"));
+    // 字幕文件名去掉语言前缀——目录已经表明语言。
+    let sub_path = lang_dir.join("subtitle.srt");
     // MarginV 优先级: 显式参数 > OCR 推断 > 默认值（probe_style 内回退）。
     // 推断只在经过 OCR（frames_box_adjust.json + frames.json 存在）时产出。
     let inferred_margin = infer_margin_v(&video_dir);
@@ -126,7 +131,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
             // 原文在上？不：译文在上、原文在下。原文用现有 style（靠底），
             // 译文 style 的 MarginV 上移一个字号，避免重叠。
             let filter = if cfg.with_source_subtitle {
-                let src_srt = mix_video.join("source.srt");
+                let src_srt = lang_dir.join("source.srt");
                 build_source_srt_dub_branch(&mix_audio_timings_path, &src_srt)?;
                 let font_size = cfg.font_size.unwrap_or(24.0);
                 // 译文在上、原文在下；原文可能是多行（显式 \n 或按宽度自动换行），
@@ -155,7 +160,7 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
                 )
             };
             // 配音 + 背景音 sidechain 压缩混流
-            let mixed_audio = mix_video.join("audio_mixed.m4a");
+            let mixed_audio = lang_dir.join("audio_mixed.m4a");
             let dub_gain = cfg.dub_gain;
             let bgm_gain = cfg.bgm_gain;
             let filter_complex = format!(
