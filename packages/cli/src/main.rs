@@ -416,7 +416,7 @@ mod tests {
                     "font_size": 21.4,
                     "margin_v": 45.0,
                     "font": "Noto Sans CJK SC Medium",
-                    "shadow": 1.1,
+                    "shadow_offset": 1.1,
                     "bgm_gain": -9,
                 },
                 "mix_audio": {
@@ -439,7 +439,7 @@ mod tests {
 
         let mv = &input.steps.mix_video;
         assert_eq!(mv.font_size, Some(21.4), "fontSize 小数应被读取");
-        assert_eq!(mv.shadow, 1.1, "shadow 小数应被读取");
+        assert_eq!(mv.shadow_offset, 1.1, "shadow_offset 小数应被读取");
         assert_eq!(mv.margin_v, Some(45.0));
         assert_eq!(mv.font.as_deref(), Some("Noto Sans CJK SC Medium"));
         assert_eq!(mv.bgm_gain, -9.0);

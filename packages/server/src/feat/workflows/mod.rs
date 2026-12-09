@@ -188,7 +188,7 @@ pub async fn start_workflow(url: String) -> Result<String, String> {
             "tts": {"runtime": "cloud", "device": "cpu"},
             "mix_audio": {"max_speed": 1.55, "max_advance_ms": 300, "max_delay_ms": 300},
             "mix_video": {"font_size": 21.4, "margin_v": 45,
-                          "font": "Noto Sans CJK SC Medium", "shadow": 1.1, "bgm_gain": -9},
+                          "font": "Noto Sans CJK SC Medium", "shadow_offset": 1.1, "bgm_gain": -9},
         }
     });
 

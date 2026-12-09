@@ -2133,13 +2133,13 @@
           ],
           "description": " 对齐位置; 默认 bottom-center"
         },
-        "outline": {
+        "shadow_outline": {
           "type": "number",
-          "description": " 描边宽度; 默认 1（四周均匀，不会偏向一侧）\n\n 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。"
+          "description": " 描边/阴影的粗细（像素）; 默认 1。\n\n libass 的阴影位图从描边位图复制，所以这个值同时决定描边和阴影的粗细。\n 命名强调它管的是\"粗细\"，与 `shadow_offset`（位置偏移）区分。"
         },
-        "shadow": {
+        "shadow_offset": {
           "type": "number",
-          "description": " 阴影宽度; 默认 0（关闭）。\n\n libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；\n 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。"
+          "description": " 阴影向右下的偏移量（像素）; 默认 0（关闭）。\n\n libass 的 Shadow 偏移方向固定右下、无法调向；黄色字幕配右下黑阴影\n 会显得歪且刺眼，故默认关闭。需要立体感请增大 `shadow_outline`（均匀描边）。"
         },
         "font": {
           "anyOf": [
@@ -2212,8 +2212,8 @@
         "font_size",
         "margin_v",
         "alignment",
-        "outline",
-        "shadow",
+        "shadow_outline",
+        "shadow_offset",
         "font",
         "font_color",
         "srt_path",
@@ -2867,13 +2867,13 @@
           ],
           "description": " 对齐位置; 默认 bottom-center"
         },
-        "outline": {
+        "shadow_outline": {
           "type": "number",
-          "description": " 描边宽度; 默认 1（四周均匀，不会偏向一侧）\n\n 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。"
+          "description": " 描边/阴影的粗细（像素）; 默认 1。\n\n libass 的阴影位图从描边位图复制，所以这个值同时决定描边和阴影的粗细。\n 命名强调它管的是\"粗细\"，与 `shadow_offset`（位置偏移）区分。"
         },
-        "shadow": {
+        "shadow_offset": {
           "type": "number",
-          "description": " 阴影宽度; 默认 0（关闭）。\n\n libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；\n 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。"
+          "description": " 阴影向右下的偏移量（像素）; 默认 0（关闭）。\n\n libass 的 Shadow 偏移方向固定右下、无法调向；黄色字幕配右下黑阴影\n 会显得歪且刺眼，故默认关闭。需要立体感请增大 `shadow_outline`（均匀描边）。"
         },
         "font": {
           "anyOf": [

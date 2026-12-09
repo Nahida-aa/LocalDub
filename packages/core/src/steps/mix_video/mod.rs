@@ -487,13 +487,13 @@ fn probe_style(
         .margin_v
         .or(inferred_margin_v)
         .unwrap_or(if is_portrait { 70.0 } else { 5.0 });
-    let outline = cfg.outline;
-    let shadow = cfg.shadow;
+    let shadow_outline = cfg.shadow_outline;
+    let shadow_offset = cfg.shadow_offset;
     let font = cfg.font.clone().unwrap_or_else(|| default_font(dst_lang));
     let font_color = resolve_font_color(cfg.font_color.as_deref());
     format!(
-        "FontName={font},FontSize={font_size},PrimaryColour={font_color},OutlineColour=&H00000000,BorderStyle={},Outline={outline},Shadow={shadow},Alignment={alignment_num},MarginV={margin_v}",
-        if outline > 0.0 { 1 } else { 0 }
+        "FontName={font},FontSize={font_size},PrimaryColour={font_color},OutlineColour=&H00000000,BorderStyle={},Outline={shadow_outline},Shadow={shadow_offset},Alignment={alignment_num},MarginV={margin_v}",
+        if shadow_outline > 0.0 { 1 } else { 0 }
     )
 }
 
@@ -551,8 +551,8 @@ mod tests {
     #[test]
     fn mix_video_args_defaults() {
         let a = MixVideoArgs::default();
-        assert_eq!(a.outline, 1.0, "默认均匀描边");
-        assert_eq!(a.shadow, 0.0, "默认关闭方向性阴影");
+        assert_eq!(a.shadow_outline, 1.0, "默认均匀描边");
+        assert_eq!(a.shadow_offset, 0.0, "默认关闭方向性阴影");
         assert_eq!(a.bgm_gain, -6.0);
         assert_eq!(a.dub_gain, 3.0);
         assert_eq!(a.alignment, None);
@@ -648,14 +648,14 @@ mod tests {
 
     #[test]
     fn mix_video_args_accepts_decimals() {
-        // 镜像 TS z.number(): font_size/shadow/margin_v/outline 支持小数
+        // 镜像 TS z.number(): font_size/shadow_offset/margin_v/shadow_outline 支持小数
         let cfg: MixVideoArgs =
-            serde_json::from_str(r#"{"font_size":21.4,"shadow":1.1,"margin_v":45.5,"outline":0.5}"#)
+            serde_json::from_str(r#"{"font_size":21.4,"shadow_offset":1.1,"margin_v":45.5,"shadow_outline":0.5}"#)
                 .expect("小数应可解析");
         assert_eq!(cfg.font_size, Some(21.4));
-        assert_eq!(cfg.shadow, 1.1);
+        assert_eq!(cfg.shadow_offset, 1.1);
         assert_eq!(cfg.margin_v, Some(45.5));
-        assert_eq!(cfg.outline, 0.5);
+        assert_eq!(cfg.shadow_outline, 0.5);
 
         let style = probe_style("/nonexistent.mp4", "zh", &cfg, 2, None);
         assert!(style.contains("FontSize=21.4"));

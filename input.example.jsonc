@@ -94,7 +94,7 @@
     "mix_video": {
       "font_size": 19.4,
       "font": "Noto Sans CJK SC Medium",
-      "shadow": 1.1,
+      "shadow_offset": 1.1,
       "bgm_gain": -9,
     },
   },

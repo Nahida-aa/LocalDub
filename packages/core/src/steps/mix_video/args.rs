@@ -62,17 +62,18 @@ pub struct MixVideoArgs {
     /// 对齐位置; 默认 bottom-center
     #[serde(default)]
     pub alignment: Option<Alignment>,
-    /// 描边宽度; 默认 1（四周均匀，不会偏向一侧）
+    /// 描边/阴影的粗细（像素）; 默认 1。
     ///
-    /// 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。
-    #[serde(default = "default_outline")]
-    pub outline: f64,
-    /// 阴影宽度; 默认 0（关闭）。
+    /// libass 的阴影位图从描边位图复制，所以这个值同时决定描边和阴影的粗细。
+    /// 命名强调它管的是"粗细"，与 `shadow_offset`（位置偏移）区分。
+    #[serde(default = "default_shadow_outline")]
+    pub shadow_outline: f64,
+    /// 阴影向右下的偏移量（像素）; 默认 0（关闭）。
     ///
-    /// libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；
-    /// 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。
-    #[serde(default = "default_shadow")]
-    pub shadow: f64,
+    /// libass 的 Shadow 偏移方向固定右下、无法调向；黄色字幕配右下黑阴影
+    /// 会显得歪且刺眼，故默认关闭。需要立体感请增大 `shadow_outline`（均匀描边）。
+    #[serde(default = "default_shadow_offset")]
+    pub shadow_offset: f64,
     /// ASS 字幕字体名 (须系统已安装), 默认 Noto Sans CJK SC
     #[serde(default)]
     pub font: Option<String>,
@@ -118,8 +119,8 @@ impl Default for MixVideoArgs {
             font_size: None,
             margin_v: None,
             alignment: None,
-            outline: default_outline(),
-            shadow: default_shadow(),
+            shadow_outline: default_shadow_outline(),
+            shadow_offset: default_shadow_offset(),
             font: None,
             font_color: None,
             srt_path: None,
@@ -140,11 +141,11 @@ impl MixVideoArgs {
     }
 }
 
-fn default_outline() -> f64 {
+fn default_shadow_outline() -> f64 {
     1.0
 }
 
-fn default_shadow() -> f64 {
+fn default_shadow_offset() -> f64 {
     0.0
 }
 
