@@ -62,14 +62,15 @@ pub struct MixVideoArgs {
     /// 对齐位置; 默认 bottom-center
     #[serde(default)]
     pub alignment: Option<Alignment>,
-    /// 描边宽度; 默认 0
+    /// 描边宽度; 默认 1（四周均匀，不会偏向一侧）
     ///
-    /// 镜像 TS `z.number().min(0).default(0)` (允许小数)。
+    /// 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。
     #[serde(default = "default_outline")]
     pub outline: f64,
-    /// 阴影宽度; 默认 1
+    /// 阴影宽度; 默认 0（关闭）。
     ///
-    /// 镜像 TS `z.number().min(0).default(1)` (允许小数)。
+    /// libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；
+    /// 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。
     #[serde(default = "default_shadow")]
     pub shadow: f64,
     /// ASS 字幕字体名 (须系统已安装), 默认 Noto Sans CJK SC
@@ -140,11 +141,11 @@ impl MixVideoArgs {
 }
 
 fn default_outline() -> f64 {
-    0.0
+    1.0
 }
 
 fn default_shadow() -> f64 {
-    1.0
+    0.0
 }
 
 fn default_bgm_gain() -> f64 {

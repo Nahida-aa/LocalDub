@@ -551,8 +551,8 @@ mod tests {
     #[test]
     fn mix_video_args_defaults() {
         let a = MixVideoArgs::default();
-        assert_eq!(a.outline, 0.0);
-        assert_eq!(a.shadow, 1.0);
+        assert_eq!(a.outline, 1.0, "默认均匀描边");
+        assert_eq!(a.shadow, 0.0, "默认关闭方向性阴影");
         assert_eq!(a.bgm_gain, -6.0);
         assert_eq!(a.dub_gain, 3.0);
         assert_eq!(a.alignment, None);

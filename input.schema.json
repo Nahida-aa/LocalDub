@@ -2135,11 +2135,11 @@
         },
         "outline": {
           "type": "number",
-          "description": " 描边宽度; 默认 0\n\n 镜像 TS `z.number().min(0).default(0)` (允许小数)。"
+          "description": " 描边宽度; 默认 1（四周均匀，不会偏向一侧）\n\n 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。"
         },
         "shadow": {
           "type": "number",
-          "description": " 阴影宽度; 默认 1\n\n 镜像 TS `z.number().min(0).default(1)` (允许小数)。"
+          "description": " 阴影宽度; 默认 0（关闭）。\n\n libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；\n 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。"
         },
         "font": {
           "anyOf": [
@@ -2869,11 +2869,11 @@
         },
         "outline": {
           "type": "number",
-          "description": " 描边宽度; 默认 0\n\n 镜像 TS `z.number().min(0).default(0)` (允许小数)。"
+          "description": " 描边宽度; 默认 1（四周均匀，不会偏向一侧）\n\n 镜像 TS `z.number().min(0)` (允许小数)。均匀描边比方向性阴影更清晰、不刺眼。"
         },
         "shadow": {
           "type": "number",
-          "description": " 阴影宽度; 默认 1\n\n 镜像 TS `z.number().min(0).default(1)` (允许小数)。"
+          "description": " 阴影宽度; 默认 0（关闭）。\n\n libass 的 Shadow 方向固定右下、无法调向，黄色字幕配右下黑阴影会显得歪且刺眼；\n 需要立体感时改用 outline（均匀描边）。要阴影就显式设大于 0 的值。"
         },
         "font": {
           "anyOf": [
