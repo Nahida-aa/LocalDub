@@ -124,6 +124,48 @@ fn reusable_video(path: &std::path::Path) -> bool {
         && crate::steps::utils::probe_duration_ms(&path.to_string_lossy()) > 0
 }
 
+/// 保证 `<video_dir>/<video_id>.jpg` 有封面。
+///
+/// yt-dlp 的 `--write-thumbnail` 可能因平台不提供/需登录而没下到；此时用 YouTube
+/// 的静态封面端点兜底（无需认证），依次试 maxresdefault → hqdefault。
+/// 小于 8KB 的响应视为占位图（120x90）跳过。全程 best-effort：失败只告警。
+fn ensure_thumbnail(video_id: &str, video_dir: &std::path::Path) {
+    let dest = video_dir.join(format!("{video_id}.jpg"));
+    if dest.exists() && std::fs::metadata(&dest).is_ok_and(|m| m.len() > 8 * 1024) {
+        info!("[import] 封面已就绪: {}", dest.display());
+        return;
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build();
+    let Ok(client) = client else {
+        warn!("[import] 封面兜底: 无法创建 HTTP client");
+        return;
+    };
+    for name in ["maxresdefault", "hqdefault"] {
+        let url = format!("https://i.ytimg.com/vi/{video_id}/{name}.jpg");
+        match client.get(&url).send() {
+            Ok(resp) if resp.status().is_success() => {
+                match resp.bytes() {
+                    Ok(bytes) if bytes.len() > 8 * 1024 => {
+                        if let Err(e) = std::fs::write(&dest, &bytes) {
+                            warn!("[import] 封面写入失败: {e}");
+                        } else {
+                            info!("[import] 封面兜底下载成功 ({name}): {}", dest.display());
+                            return;
+                        }
+                    }
+                    Ok(_) => {} // 占位图，试下一个
+                    Err(e) => warn!("[import] 封面读取失败 ({name}): {e}"),
+                }
+            }
+            Ok(resp) => warn!("[import] 封面端点 {name} 返回 {}", resp.status()),
+            Err(e) => warn!("[import] 封面端点 {name} 请求失败: {e}"),
+        }
+    }
+    warn!("[import] 封面兜底失败，未找到可用封面: {}", dest.display());
+}
+
 pub fn download_video(
     url: &str,
     source: VideoSource,
@@ -187,13 +229,11 @@ pub fn download_video(
 
                 crate::workflow::import::util::run_yt_dlp_download(&yt_args)
                     .context("yt-dlp 下载失败")?;
-                let thumb = video_dir.join(format!("{video_id}.jpg"));
-                if thumb.exists() {
-                    info!("[import] 封面已下载: {}", thumb.display());
-                } else {
-                    warn!("[import] 封面未下载 (平台可能不提供): {}", thumb.display());
-                }
             }
+
+            // 封面：yt-dlp 可能没下（平台不提供/需登录），用 ytimg 静态 URL 兜底。
+            // 放在公共位置，复用已下载视频时也能补封面。
+            ensure_thumbnail(video_id, &video_dir);
 
             // 音频总是从视频抽取（不涉及 yt-dlp；保证与当前视频源一致）。
             extract_audio(
