@@ -39,6 +39,65 @@ fn merge_adjacent_segments(mut segs: Vec<subtitle::SubtitleSegment>) -> Vec<subt
     out
 }
 
+/// 按句尾标点把含多句的长段切成一句一段。
+///
+/// 标点保留在前一句末尾；时间按各句的可见字符数比例分配（起止仍落在原段区间内）；
+/// idx 重排为 1-based。只有一句的段原样保留。
+fn split_on_sentence_end(segs: Vec<subtitle::SubtitleSegment>) -> Vec<subtitle::SubtitleSegment> {
+    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    let mut out: Vec<subtitle::SubtitleSegment> = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let parts = split_into_sentences(&seg.text, &SENTENCE_END);
+        if parts.len() <= 1 {
+            out.push(seg);
+            continue;
+        }
+        let total_chars: usize = parts.iter().map(|p| p.chars().count()).sum();
+        let duration = seg.end_ms.saturating_sub(seg.start_ms);
+        let mut cursor = seg.start_ms;
+        for (i, part) in parts.iter().enumerate() {
+            let chars = part.chars().count() as u32;
+            let end = if i + 1 == parts.len() {
+                seg.end_ms
+            } else {
+                cursor + duration * chars / total_chars.max(1) as u32
+            };
+            out.push(subtitle::SubtitleSegment {
+                idx: 0, // 末尾统一重排
+                text: part.clone(),
+                start_ms: cursor,
+                end_ms: end,
+            });
+            cursor = end;
+        }
+    }
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
+}
+
+/// 按标点切文本，标点归前一句；空白（含标点后的空格）并入后一句再 trim。
+fn split_into_sentences(text: &str, ends: &[char]) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if ends.contains(&ch) {
+            let trimmed = current.trim();
+            if !trimmed.is_empty() {
+                parts.push(trimmed.to_string());
+            }
+            current.clear();
+        }
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        parts.push(trimmed.to_string());
+    }
+    parts
+}
+
 /// 入口 (镜像 TS `stepAsrFix`)。
 ///
 /// 意图面经 `sc.ctx().input()` 取（args / video_dir），事实面由装配层算好注入
@@ -178,6 +237,16 @@ pub async fn step_asr_fix(
     } else {
         srt_segs
     };
+    // 合并后再按句尾标点切分：把 Whisper 合并到一段里的多句话拆成一句一段。
+    let srt_segs = if args.split_on_sentence_end {
+        let before = srt_segs.len();
+        let split = split_on_sentence_end(srt_segs);
+        tracing::info!(target: "asr", "按句号切分后 {} 段（切分前 {} 段）",
+            split.len(), before);
+        split
+    } else {
+        srt_segs
+    };
     let srt_path = asr_fix::SrtPath::new(&video_dir);
     crate::steps::utils::write_srt_json(srt_path.as_path(), &srt_segs)?;
 
@@ -257,7 +326,7 @@ fn build_asr_fix_system_prompt(lang: &str, domain_hint: Option<&str>) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::merge_adjacent_segments;
+    use super::{merge_adjacent_segments, split_on_sentence_end};
 
     fn seg(text: &str, start_ms: u32, end_ms: u32) -> subtitle::SubtitleSegment {
         subtitle::SubtitleSegment {
@@ -298,5 +367,40 @@ mod tests {
         for (i, s) in out.iter().enumerate() {
             assert_eq!(s.idx, (i + 1) as u32);
         }
+    }
+
+    #[test]
+    fn split_multiple_sentences_with_time_proportional() {
+        // 一段含三句 → 切成三段；时间按字符数比例分配，首尾覆盖原区间。
+        let segs = vec![seg("第一句。第二句话！第三句？", 1000, 4000)];
+        let out = split_on_sentence_end(segs);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].text, "第一句。");
+        assert_eq!(out[1].text, "第二句话！");
+        assert_eq!(out[2].text, "第三句？");
+        assert_eq!(out[0].start_ms, 1000);
+        assert_eq!(out[2].end_ms, 4000);
+        assert!(out[0].end_ms > out[0].start_ms);
+        assert!(out[1].start_ms >= out[0].end_ms);
+        assert!(out[2].start_ms >= out[1].end_ms);
+        for (i, s) in out.iter().enumerate() {
+            assert_eq!(s.idx, (i + 1) as u32);
+        }
+    }
+
+    #[test]
+    fn split_keeps_single_sentence_and_english_periods() {
+        // 无多句时不拆；英文句号同样算分界；空白不产生空段。
+        let segs = vec![
+            seg("只有一句。", 0, 1000),
+            seg("First one.  Second two.", 2000, 4000),
+            seg("无标点", 5000, 6000),
+        ];
+        let out = split_on_sentence_end(segs);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[0].text, "只有一句。");
+        assert_eq!(out[1].text, "First one.");
+        assert_eq!(out[2].text, "Second two.");
+        assert_eq!(out[3].text, "无标点");
     }
 }

@@ -25,6 +25,10 @@ pub struct AsrFixArgs {
     /// 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。
     #[serde(default = "default_true")]
     pub merge_adjacent_segments: bool,
+    /// 合并后按句尾标点（。！？.!?）把含多句的长段切成一句一段（默认 true）。
+    /// 标点保留在前一句末尾；时间按字符数比例分配到子段；idx 重排。
+    #[serde(default = "default_true")]
+    pub split_on_sentence_end: bool,
 }
 
 fn default_true() -> bool {
@@ -37,6 +41,7 @@ impl Default for AsrFixArgs {
             llm_fix: LlmFixArgs::default(),
             asr_file_path: None,
             merge_adjacent_segments: true,
+            split_on_sentence_end: true,
         }
     }
 }

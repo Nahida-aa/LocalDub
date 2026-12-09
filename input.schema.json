@@ -311,6 +311,10 @@
           "type": "boolean",
           "description": " 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）\n 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。"
         },
+        "split_on_sentence_end": {
+          "type": "boolean",
+          "description": " 合并后按句尾标点（。！？.!?）把含多句的长段切成一句一段（默认 true）。\n 标点保留在前一句末尾；时间按字符数比例分配到子段；idx 重排。"
+        },
         "provider": {
           "type": "string",
           "description": " 引用的 LLM provider 名 (见 input.llm_providers)"
@@ -345,6 +349,7 @@
       "required": [
         "asr_file_path",
         "merge_adjacent_segments",
+        "split_on_sentence_end",
         "provider",
         "model",
         "domain_hint",
@@ -370,6 +375,10 @@
         "merge_adjacent_segments": {
           "type": "boolean",
           "description": " 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）\n 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。"
+        },
+        "split_on_sentence_end": {
+          "type": "boolean",
+          "description": " 合并后按句尾标点（。！？.!?）把含多句的长段切成一句一段（默认 true）。\n 标点保留在前一句末尾；时间按字符数比例分配到子段；idx 重排。"
         },
         "provider": {
           "type": "string",
