@@ -254,6 +254,19 @@ pub async fn step_mix_video(sc: impl StepCtxView, deps: MixVideoDeps) -> anyhow:
         },
     )?;
 
+    // 可选：成片后自动生成 meta.md（与 video_action generate_meta 同一逻辑）。
+    // 放在 Success 之后且 best-effort——meta 失败不影响 mix_video 本身。
+    if cfg.with_generate_meta {
+        match crate::state::read_input(&video_dir) {
+            Ok(full_input) => {
+                if let Err(e) = crate::cmd::workflows::meta::generate_meta(&full_input, &video_dir).await {
+                    tracing::warn!(target: "mix_video", "自动生成 meta.md 失败 (已忽略): {e}");
+                }
+            }
+            Err(e) => tracing::warn!(target: "mix_video", "读取 input.json 以生成 meta 失败 (已忽略): {e}"),
+        }
+    }
+
     Ok(())
 }
 
