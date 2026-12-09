@@ -172,6 +172,10 @@ pub fn download_video(
                     "bestaudio[ext=m4a]+bestvideo[ext=mp4]/best[ext=mp4]/best".into(),
                     "--merge-output-format".into(),
                     "mp4".into(),
+                    // 顺便下封面：统一转 jpg，落盘为 {video_dir}/{video_id}.jpg
+                    "--write-thumbnail".into(),
+                    "--convert-thumbnails".into(),
+                    "jpg".into(),
                     "-o".into(),
                     video_dir
                         .join(format!("{video_id}.%(ext)s"))
@@ -183,6 +187,12 @@ pub fn download_video(
 
                 crate::workflow::import::util::run_yt_dlp_download(&yt_args)
                     .context("yt-dlp 下载失败")?;
+                let thumb = video_dir.join(format!("{video_id}.jpg"));
+                if thumb.exists() {
+                    info!("[import] 封面已下载: {}", thumb.display());
+                } else {
+                    warn!("[import] 封面未下载 (平台可能不提供): {}", thumb.display());
+                }
             }
 
             // 音频总是从视频抽取（不涉及 yt-dlp；保证与当前视频源一致）。
