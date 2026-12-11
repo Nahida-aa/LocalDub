@@ -60,6 +60,12 @@ pub async fn step_mix_audio(
         })
         .collect();
 
+    // TTS 段缺文件 = 上游异常（合成失败却没拦住），直接终止，不静默跳过。
+    if let Some(missing) = tts_files.iter().find(|f| !Path::new(f).is_file()) {
+        return Err(anyhow::anyhow!(
+            "TTS 产物缺失 (上游异常，请先重跑 TTS): {missing}"
+        ));
+    }
     let sample_rate = probe_sample_rate(&tts_files[0]);
 
     let mut segment_inputs: Vec<String> = Vec::new();

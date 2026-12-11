@@ -395,9 +395,12 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
         {
             tracing::warn!(
                 target: "tts",
-                "[TTS] 段 {idx} 重试后仍无效 ({e:#}), 写静音占位并标 error"
+                "[TTS] 段 {idx} 重试后仍无效 ({e:#}), 不生成文件并标 error"
             );
-            write_silent_wav(&out_path)?;
+            // 不写静音占位：写静音只是多余产物，还会让 skip_existing 误判。
+            // 该段标 error 会让 TTS 步骤硬失败；若被强制跳过走到 mix_audio，
+            // 那里会因缺文件直接抛错（上游异常护栏）。
+            let _ = fs::remove_file(&out_path);
             tts_segments.push(TtsSegment {
                 timing: crate::steps::split_audio::out::SplitAudioTiming {
                     idx: (i + 1) as u32,
