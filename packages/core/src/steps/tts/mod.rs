@@ -23,7 +23,7 @@ use crate::workflow::args::WorkflowAction;
 use crate::workflow::step_ctx::{CtxView, StepCtxView};
 use crate::steps::tts::out::{TtsOutput, TtsSegment, TtsSegmentsResult};
 use crate::steps::tts::util::{
-    ensure_no_failed_segments, pick_voxcpm_bin, should_skip_segment, write_silent_wav,
+    ensure_no_failed_segments, pick_voxcpm_bin, should_skip_segment,
 };
 use crate::steps::utils::{
     ensure_dir, ffmpeg, now_iso, probe_duration_ms, set_step_anyhow, StepPatch, StepStatus,
@@ -254,9 +254,10 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
             let _ = fs::remove_file(&out_path);
         }
 
-        // 空译文 -> 合法静音 wav
+        // 空译文 = 上游翻译缺失，非法：不写静音，标 error 让步骤失败。
         if text.trim().is_empty() {
-            write_silent_wav(&out_path)?;
+            tracing::warn!(target: "tts", "[TTS] 段 {idx} 译文为空, 标 error");
+            let _ = fs::remove_file(&out_path);
             tts_segments.push(TtsSegment {
                 timing: crate::steps::split_audio::out::SplitAudioTiming {
                     idx: (i + 1) as u32,
@@ -270,15 +271,15 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
                 },
                 slot_end_ms: end_ms,
                 tts_duration_ms: 0,
-                status: "empty".to_string(),
+                status: "error".to_string(),
             });
             continue;
         }
 
-        // 无参考音 -> 跳过
+        // 无参考音 = 上游切分缺失，非法：不写静音，标 error 让步骤失败。
         if !Path::new(&ref_wav).exists() {
-            tracing::warn!(target: "tts", "[TTS] 段 {idx} 无参考音, 跳过");
-            write_silent_wav(&out_path)?;
+            tracing::warn!(target: "tts", "[TTS] 段 {idx} 无参考音, 标 error");
+            let _ = fs::remove_file(&out_path);
             tts_segments.push(TtsSegment {
                 timing: crate::steps::split_audio::out::SplitAudioTiming {
                     idx: (i + 1) as u32,
@@ -292,7 +293,7 @@ pub async fn step_tts(sc: impl StepCtxView, deps: TtsDeps) -> anyhow::Result<Tts
                 },
                 slot_end_ms: end_ms,
                 tts_duration_ms: 0,
-                status: "skipped".to_string(),
+                status: "error".to_string(),
             });
             continue;
         }

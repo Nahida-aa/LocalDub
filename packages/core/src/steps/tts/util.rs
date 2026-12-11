@@ -6,22 +6,6 @@ use crate::steps::tts::args::{TtsDevice, TtsRuntime};
 use crate::steps::tts::out::TtsSegmentsResult;
 use crate::steps::utils::find_release_bin;
 
-/// TTS 静音段统一采样率。VoxCPM cloud 归一化到 48000Hz (`voxcpm_cloud::TARGET_SAMPLE_RATE`),
-/// 本地二进制输出也为 48k, 故静音占位统一用 48000Hz 以保证与合成段、mix_audio 探测一致。
-const SILENT_SAMPLE_RATE: u32 = 48000;
-
-/// 写一段合法的静音 wav (47000Hz 单声道, 无采样数据)。
-///
-/// 用于「有意不合成」的段 (regenIndices 排除 / 空译文 / 无参考音),
-/// 取代原先 `fs::write(vec![0u8;44])` 写的*非法零头* wav —— 后者无 RIFF 标记,
-/// 会让后续 mix_audio 的 ffprobe/trim 步骤读取失败 (exit 183 "Invalid data")。
-///
-/// 合法静音 wav 可被 ffprobe 正常探测到 48000Hz, 且时长 0ms, mix_audio 会自然跳过该段。
-pub fn write_silent_wav(out_path: &str) -> anyhow::Result<()> {
-    voxcpm_cloud::write_wav(&[], SILENT_SAMPLE_RATE, out_path)
-        .map_err(|e| anyhow::anyhow!("写静音 wav {} 失败: {e}", out_path))
-}
-
 /// 选择 voxcpm-burn 后端二进制名 (镜像 TS runtime/device -> 二进制)。
 /// 优先返回 workspace 中已构建的二进制。
 ///
@@ -55,21 +39,24 @@ pub fn pick_voxcpm_bin(device: TtsDevice, _runtime: TtsRuntime) -> anyhow::Resul
 
 /// 段级失败不允许静默成功 (镜像 translate 的 partial+Err 模式)。
 ///
-/// 静音占位段**已写盘** (所以 `regen_tts` 可针对失败段局部重合成), 但整个 step
-/// 视为失败——否则会产出"缺台词却标 success"的产物, 把错误推迟到 `mix_audio`
-/// 才爆 (历史上 `mix_audio` 报"没有可合并的音频段", 真凶其实是 tts 全段空)。
+/// `error` 段**不写文件** (留空缺), 整个 step 视为失败——否则会产出
+/// "缺台词却标 success"的产物, 把错误推迟到 `mix_audio` 才爆。
+/// 错误信息列出所有失败段号, 方便直接用于 `regen_indices`。
 ///
-/// `skipped` / `empty` **不算失败**:
-/// - `skipped` = 复用已有有效音频 (见 [`should_skip_segment`])
-/// - `empty`   = 原文为空, 合法静音
+/// `skipped` 不算失败 = 复用已有有效音频 (见 [`should_skip_segment`])。
 pub fn ensure_no_failed_segments(result: &TtsSegmentsResult) -> anyhow::Result<()> {
-    let failed = result
+    let failed: Vec<u32> = result
         .segments
         .iter()
         .filter(|seg| seg.status == "error")
-        .count();
-    if failed > 0 {
-        anyhow::bail!("TTS 有 {failed} 段合成失败 (静音占位), 已写 tts.json, 请对该段重新生成");
+        .map(|seg| seg.timing.idx)
+        .collect();
+    if !failed.is_empty() {
+        anyhow::bail!(
+            "TTS 有 {} 段失败 (无音频文件), 已写 tts.json; 失败段: {:?}; 请用 regen_indices 重生成",
+            failed.len(),
+            failed
+        );
     }
     Ok(())
 }
@@ -129,7 +116,15 @@ mod tests {
 
     fn file(statuses: &[&str]) -> TtsSegmentsResult {
         TtsSegmentsResult {
-            segments: statuses.iter().map(|s| seg(s)).collect(),
+            segments: statuses
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let mut seg = seg(s);
+                    seg.timing.idx = (i + 1) as u32;
+                    seg
+                })
+                .collect(),
         }
     }
 
@@ -140,24 +135,24 @@ mod tests {
     #[test]
     fn any_failed_segment_makes_step_fail() {
         assert!(ensure_no_failed_segments(&file(&["success"])).is_ok());
-        // skipped / empty 都是合法终态, 不算失败
+        // skipped = 复用已有有效音频, 合法
         assert!(ensure_no_failed_segments(&file(&["skipped"])).is_ok());
-        assert!(ensure_no_failed_segments(&file(&["empty"])).is_ok());
-        assert!(ensure_no_failed_segments(&file(&["success", "skipped", "empty"])).is_ok());
+        assert!(ensure_no_failed_segments(&file(&["success", "skipped"])).is_ok());
         assert!(ensure_no_failed_segments(&file(&[])).is_ok());
 
-        // 只要有一段 error → 失败, 且信息里带段数
+        // 只要有一段 error → 失败, 且信息里带失败段号
         let err = ensure_no_failed_segments(&file(&["success", "error"]))
             .expect_err("有 error 段必须失败");
         assert!(
-            err.to_string().contains("1 段合成失败"),
+            err.to_string().contains("1 段失败"),
             "应报出失败段数, 实际: {err}"
         );
+        assert!(err.to_string().contains("[2]"), "应列出失败段号, 实际: {err}");
 
         // 35 段全失败 (真实事故场景)
         let all_err: Vec<&str> = vec!["error"; 35];
         let err = ensure_no_failed_segments(&file(&all_err)).expect_err("全失败必须失败");
-        assert!(err.to_string().contains("35 段合成失败"), "实际: {err}");
+        assert!(err.to_string().contains("35 段失败"), "实际: {err}");
     }
 
     /// 五个条件的 AND: 缺任何一条都不该跳过。
