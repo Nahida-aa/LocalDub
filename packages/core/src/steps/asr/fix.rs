@@ -77,23 +77,34 @@ fn split_on_sentence_end(segs: Vec<subtitle::SubtitleSegment>) -> Vec<subtitle::
     out
 }
 
-/// 按标点切文本，标点归前一句；空白（含标点后的空格）并入后一句再 trim。
+/// 按标点切文本，标点归前一句。
+///
+/// 连续标点（如 `...` / `。！`）归到刚切出的那一段，不单独产生 `"."` 这种
+/// 只有标点的垃圾段——否则 `'and...'` 会被切成 `'and.'` + `'.'` + `'.'`。
 fn split_into_sentences(text: &str, ends: &[char]) -> Vec<String> {
-    let mut parts = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
         current.push(ch);
         if ends.contains(&ch) {
-            let trimmed = current.trim();
-            if !trimmed.is_empty() {
-                parts.push(trimmed.to_string());
+            let has_content = current
+                .chars()
+                .any(|c| !ends.contains(&c) && !c.is_whitespace());
+            if has_content {
+                parts.push(current.trim().to_string());
+                current.clear();
+            } else if let Some(last) = parts.last_mut() {
+                // 前一段刚切出，当前只有标点 → 连续标点，并回上一段保留原文。
+                last.push(ch);
+                current.clear();
             }
-            current.clear();
         }
     }
-    let trimmed = current.trim();
-    if !trimmed.is_empty() {
-        parts.push(trimmed.to_string());
+    let has_content = current
+        .chars()
+        .any(|c| !ends.contains(&c) && !c.is_whitespace());
+    if has_content {
+        parts.push(current.trim().to_string());
     }
     parts
 }
@@ -401,6 +412,15 @@ mod tests {
         for (i, s) in out.iter().enumerate() {
             assert_eq!(s.idx, (i + 1) as u32);
         }
+    }
+
+    #[test]
+    fn split_ellipsis_does_not_produce_period_only_segments() {
+        // 真实案例：'Bolt, Clay, Cardus, and...' 被切成三个 "." 段。
+        let segs = vec![seg("Bolt, Clay, Cardus, and...", 148400, 150040)];
+        let out = split_on_sentence_end(segs);
+        assert_eq!(out.len(), 1, "连续省略号不应产生垃圾段");
+        assert_eq!(out[0].text, "Bolt, Clay, Cardus, and...");
     }
 
     #[test]
