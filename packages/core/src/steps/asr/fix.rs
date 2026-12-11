@@ -109,6 +109,67 @@ fn split_into_sentences(text: &str, ends: &[char]) -> Vec<String> {
     parts
 }
 
+/// 只并首项模式：每段按句尾标点切成 items，第一项并入前一段，其余各自成段。
+///
+/// 目的：修正 Whisper 把句子开头切到新段的边界错位，同时**不做其他合并**——
+/// 避免"前段无标点就一路合并"产出几十秒甚至上百秒的超长段。
+/// 时间按各 item 的字符数比例分配；第一项并入前段时延长前段的 end_ms。
+fn merge_first_only(segs: Vec<subtitle::SubtitleSegment>) -> Vec<subtitle::SubtitleSegment> {
+    const SENTENCE_END: [char; 6] = ['。', '！', '？', '.', '!', '?'];
+    let mut out: Vec<subtitle::SubtitleSegment> = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let parts = split_into_sentences(&seg.text, &SENTENCE_END);
+        if parts.is_empty() {
+            continue;
+        }
+        // 只有一段且无切分（parts<=1）时没有"被切走的半句"，原样保留、不合并——
+        // 否则无标点的连续段仍会被首项一路并成超长段。
+        if parts.len() <= 1 {
+            out.push(seg);
+            continue;
+        }
+        let total_chars: usize = parts.iter().map(|p| p.chars().count()).sum::<usize>().max(1);
+        let duration = seg.end_ms.saturating_sub(seg.start_ms);
+        let mut cursor = seg.start_ms;
+
+        for (i, part) in parts.iter().enumerate() {
+            let chars = part.chars().count() as u32;
+            let end = if i + 1 == parts.len() {
+                seg.end_ms
+            } else {
+                cursor + duration * chars / total_chars as u32
+            };
+            if i == 0 {
+                if let Some(prev) = out.last_mut() {
+                    // 第一项并入前段：文本拼接，时间取并集。
+                    prev.text.push(' ');
+                    prev.text.push_str(part);
+                    prev.end_ms = prev.end_ms.max(end);
+                } else {
+                    out.push(subtitle::SubtitleSegment {
+                        idx: 0,
+                        text: part.clone(),
+                        start_ms: cursor,
+                        end_ms: end,
+                    });
+                }
+            } else {
+                out.push(subtitle::SubtitleSegment {
+                    idx: 0,
+                    text: part.clone(),
+                    start_ms: cursor,
+                    end_ms: end,
+                });
+            }
+            cursor = end;
+        }
+    }
+    for (i, seg) in out.iter_mut().enumerate() {
+        seg.idx = (i + 1) as u32;
+    }
+    out
+}
+
 /// 入口 (镜像 TS `stepAsrFix`)。
 ///
 /// 意图面经 `sc.ctx().input()` 取（args / video_dir），事实面由装配层算好注入
@@ -239,17 +300,27 @@ pub async fn step_asr_fix(
             end_ms: s.end_ms,
         })
         .collect();
-    // 翻译前合并相邻碎段：让 translate 拿到完整句子，避免跨句修饰关系被切碎。
-    let srt_segs = if args.merge_adjacent_segments {
-        let merged = merge_adjacent_segments(srt_segs);
-        tracing::info!(target: "asr", "合并相邻段后 {} 段（原 {} 段）",
-            merged.len(), segments.len());
-        merged
-    } else {
-        srt_segs
+    // 翻译前处理：按 merge_mode 决定是否合并相邻碎段。
+    let srt_segs = match args.merge_mode {
+        crate::steps::asr::fix_args::MergeMode::Off => srt_segs,
+        crate::steps::asr::fix_args::MergeMode::All => {
+            let merged = merge_adjacent_segments(srt_segs);
+            tracing::info!(target: "asr", "全合并后 {} 段（原 {} 段）",
+                merged.len(), segments.len());
+            merged
+        }
+        crate::steps::asr::fix_args::MergeMode::FirstOnly => {
+            let merged = merge_first_only(srt_segs);
+            tracing::info!(target: "asr", "首项合并后 {} 段（原 {} 段）",
+                merged.len(), segments.len());
+            // first_only 已按标点切好并合并首项，不再做后续切分。
+            merged
+        }
     };
-    // 合并后再按句尾标点切分：把 Whisper 合并到一段里的多句话拆成一句一段。
-    let srt_segs = if args.split_on_sentence_end {
+    // all / off 模式下仍按句尾标点切分：把 Whisper 合并到一段里的多句话拆成一句一段。
+    let srt_segs = if args.merge_mode != crate::steps::asr::fix_args::MergeMode::FirstOnly
+        && args.split_on_sentence_end
+    {
         let before = srt_segs.len();
         let split = split_on_sentence_end(srt_segs);
         tracing::info!(target: "asr", "按句号切分后 {} 段（切分前 {} 段）",
@@ -341,7 +412,11 @@ const PUNCTUATION_RULE: &str = "给语义完整的句子补上句尾标点（中
 
 #[cfg(test)]
 mod tests {
-    use super::{build_asr_fix_system_prompt, merge_adjacent_segments, split_on_sentence_end};
+    use super::{
+        build_asr_fix_system_prompt, merge_adjacent_segments, merge_first_only,
+        split_on_sentence_end,
+    };
+    use crate::steps::asr::fix_args::MergeMode;
 
     fn seg(text: &str, start_ms: u32, end_ms: u32) -> subtitle::SubtitleSegment {
         subtitle::SubtitleSegment {
@@ -350,6 +425,41 @@ mod tests {
             start_ms,
             end_ms,
         }
+    }
+
+    #[test]
+    fn merge_mode_accepts_bool_and_strings() {
+        let a: MergeMode = serde_json::from_str("false").unwrap();
+        assert_eq!(a, MergeMode::Off);
+        let a: MergeMode = serde_json::from_str("true").unwrap();
+        assert_eq!(a, MergeMode::All);
+        let a: MergeMode = serde_json::from_str(r#""off""#).unwrap();
+        assert_eq!(a, MergeMode::Off);
+        let a: MergeMode = serde_json::from_str(r#""first_only""#).unwrap();
+        assert_eq!(a, MergeMode::FirstOnly);
+        assert!(serde_json::from_str::<MergeMode>(r#""nope""#).is_err());
+    }
+
+    #[test]
+    fn merge_first_only_keeps_segments_short() {
+        // 19 个无标点段（模拟 102 秒超长段的来源）：first_only 不应把它们合并成一段。
+        let segs: Vec<_> = (0..19)
+            .map(|i| seg(&format!("fragment {}", i), i * 5000, (i + 1) * 5000))
+            .collect();
+        let out = merge_first_only(segs);
+        assert_eq!(out.len(), 19, "每段最多贡献一次首项合并，不应堆成一段");
+        assert!(out.iter().all(|s| s.end_ms - s.start_ms <= 10000));
+
+        // 段内多句：第一句并前段，其余各自成段。
+        let segs = vec![
+            seg("上一句。", 0, 1000),
+            seg("首句并前段。第二句独立。第三句独立。", 1000, 4000),
+        ];
+        let out = merge_first_only(segs);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].text, "上一句。 首句并前段。");
+        assert_eq!(out[1].text, "第二句独立。");
+        assert_eq!(out[2].text, "第三句独立。");
     }
 
     #[test]

@@ -293,6 +293,24 @@
       "title": "AsrArgs",
       "description": " asr 阶段参数。"
     },
+    "MergeMode": {
+      "anyOf": [
+        {
+          "const": "off",
+          "description": " 不合并：每段保持 ASR 原样。"
+        },
+        {
+          "const": "all",
+          "description": " 全合并（默认）：前段结尾无句尾标点就并下一段，直到遇到句尾标点。"
+        },
+        {
+          "const": "first_only",
+          "description": " 只并首项：每段按句尾标点切分，只把第一项并入前段，其余项各自成段。\n 修正 Whisper 把句子开头切到新段的错位，同时避免无限合并出超长段。"
+        }
+      ],
+      "title": "MergeMode",
+      "description": " 相邻段合并模式。\n\n 接受字符串（`off` / `all` / `first_only`）或旧式 bool（`false`=off / `true`=all）。"
+    },
     "AsrFixArgs_Serialize": {
       "type": "object",
       "properties": {
@@ -307,9 +325,9 @@
           ],
           "description": " ASR 结果文件路径, 调试使用"
         },
-        "merge_adjacent_segments": {
-          "type": "boolean",
-          "description": " 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）\n 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。"
+        "merge_mode": {
+          "$ref": "#/$defs/MergeMode",
+          "description": " 相邻段合并模式（默认 all）。off=false 不合并；all=true 全合并；\n first_only 只把每段切分后的第一项并入前段，不做其他合并。"
         },
         "split_on_sentence_end": {
           "type": "boolean",
@@ -348,7 +366,7 @@
       },
       "required": [
         "asr_file_path",
-        "merge_adjacent_segments",
+        "merge_mode",
         "split_on_sentence_end",
         "provider",
         "model",
@@ -372,9 +390,9 @@
           ],
           "description": " ASR 结果文件路径, 调试使用"
         },
-        "merge_adjacent_segments": {
-          "type": "boolean",
-          "description": " 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）\n 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。"
+        "merge_mode": {
+          "$ref": "#/$defs/MergeMode",
+          "description": " 相邻段合并模式（默认 all）。off=false 不合并；all=true 全合并；\n first_only 只把每段切分后的第一项并入前段，不做其他合并。"
         },
         "split_on_sentence_end": {
           "type": "boolean",

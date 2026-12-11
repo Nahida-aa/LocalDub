@@ -11,6 +11,45 @@ use serde::{Deserialize, Serialize};
 
 use crate::steps::utils::paths::asr::AsrPath;
 
+/// 相邻段合并模式。
+///
+/// 接受字符串（`off` / `all` / `first_only`）或旧式 bool（`false`=off / `true`=all）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMode {
+    /// 不合并：每段保持 ASR 原样。
+    Off,
+    /// 全合并（默认）：前段结尾无句尾标点就并下一段，直到遇到句尾标点。
+    #[default]
+    All,
+    /// 只并首项：每段按句尾标点切分，只把第一项并入前段，其余项各自成段。
+    /// 修正 Whisper 把句子开头切到新段的错位，同时避免无限合并出超长段。
+    FirstOnly,
+}
+
+impl<'de> serde::Deserialize<'de> for MergeMode {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Bool(bool),
+            Str(String),
+        }
+        match Repr::deserialize(d)? {
+            Repr::Bool(false) => Ok(MergeMode::Off),
+            Repr::Bool(true) => Ok(MergeMode::All),
+            Repr::Str(s) => match s.as_str() {
+                "off" | "false" => Ok(MergeMode::Off),
+                "all" | "true" => Ok(MergeMode::All),
+                "first_only" => Ok(MergeMode::FirstOnly),
+                other => Err(serde::de::Error::custom(format!(
+                    "未知合并模式 {other:?}，可用 off / all / first_only"
+                ))),
+            },
+        }
+    }
+}
+
 /// asr 阶段修正参数。
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -21,10 +60,10 @@ pub struct AsrFixArgs {
     /// ASR 结果文件路径, 调试使用
     #[serde(default)]
     pub asr_file_path: Option<String>,
-    /// 写 srt.json 前合并相邻碎段（默认 true）：前段原文结尾无句尾标点（。！？.!?）
-    /// 时与下一段合并，时间取并集、文本拼接、idx 重排。让 translate 拿到完整句子翻译。
-    #[serde(default = "default_true")]
-    pub merge_adjacent_segments: bool,
+    /// 相邻段合并模式（默认 all）。off=false 不合并；all=true 全合并；
+    /// first_only 只把每段切分后的第一项并入前段，不做其他合并。
+    #[serde(default)]
+    pub merge_mode: MergeMode,
     /// 合并后按句尾标点（。！？.!?）把含多句的长段切成一句一段（默认 true）。
     /// 标点保留在前一句末尾；时间按字符数比例分配到子段；idx 重排。
     #[serde(default = "default_true")]
@@ -40,7 +79,7 @@ impl Default for AsrFixArgs {
         Self {
             llm_fix: LlmFixArgs::default(),
             asr_file_path: None,
-            merge_adjacent_segments: true,
+            merge_mode: MergeMode::default(),
             split_on_sentence_end: true,
         }
     }
