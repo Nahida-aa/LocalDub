@@ -76,7 +76,7 @@ mdns-sd-discovery = "0.3"
 image = "0.25"
 ndarray = "0.17"
 # ocr-segment-adjust 用 ffmpeg 读视频像素高度（Y 偏移惩罚归一化分母），版本对齐 vision-lab。
-ffmpeg-next = "9.0.0"
+ffmpeg-next = "9.1.0"
 voxcpm-rs = { version = "0.5.0", default-features = false }
 # 哈希与编码（用于二进制校验下载完整性）。
 sha2 = "0.10"
